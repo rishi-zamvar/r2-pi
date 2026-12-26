@@ -155,3 +155,13 @@ def test_run_prefix(monkeypatch):
     assert vaultd.run_prefix(["A_1", "B_2"]) == ["sudo", "-u", "claude", "--preserve-env=A_1,B_2", "--"]
     monkeypatch.setenv("R2_RUN_AS", "[]")
     assert vaultd.run_prefix(["A_1"]) == []
+
+
+def test_rename_and_remove_ops(srv):
+    client.call("command", text="/vault OLD_ONE abc123xyz789")
+    client.call("rename", old="OLD_ONE", new="NEW_ONE")
+    assert client.call("list")["entries"] == [["NEW_ONE", "secret"]]
+    with pytest.raises(client.VaultUnavailable):
+        client.call("rename", old="MISSING", new="NEW_ONE")  # never overwrite
+    client.call("remove", name="NEW_ONE")
+    assert client.call("list")["entries"] == []

@@ -70,6 +70,16 @@ class Daemon:
             return {"reply": handle_command(req["text"], v)}
         if op == "list":
             return {"entries": [list(e) for e in v.names()]}
+        if op == "rename":
+            if req["old"] not in v.items() or req["new"] in v.items():
+                raise ValueError("bad rename")
+            v.rename(req["old"], req["new"])
+            self.log(op, uid, [req["old"], req["new"]])
+            return {}
+        if op == "remove":
+            v.remove(req["name"])
+            self.log(op, uid, [req["name"]])
+            return {}
         if op == "block":
             self.log(op, uid, req.get("names", []), req.get("detectors", []))
             return {}

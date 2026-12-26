@@ -10,6 +10,11 @@ dependencies = ["pyrage", "aiohttp"]
 
 [project.optional-dependencies]
 test = ["pytest", "pytest-aiohttp"]
+runner = ["claude-agent-sdk"]
+
+[project.scripts]
+r2 = "r2core.cli:main"
+r2-secret = "r2core.cli:secret_main"
 
 [tool.setuptools]
 packages = ["r2core"]
