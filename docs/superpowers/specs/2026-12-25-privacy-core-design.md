@@ -137,6 +137,7 @@ When the Anthropic API cannot be reached, the gateway answers with gemma4:e2b th
 - **Test data.** Secret-looking test values are generated at test time, and the test fixtures folder is on a path allowlist that the scrubber skips, so Claude can work on the detectors.
 - **Short secrets.** Values under 6 characters (CVVs, PINs) are stored but only matched when next to a context word ("CVV", "PIN", "code"), never by bare exact match.
 - **Images and PDFs.** Not scanned in this sub-project; a known gap. Local OCR is planned with the browser agent (sub-project 6).
+- **Trading guard gaps (careless threat model).** Claude runs as the same user that holds its Robinhood login, so it can read that login with shell commands and call Robinhood directly, skipping the trading guard. Claude can also write fake review rows to the trading ledger, which weakens "review first". It cannot mark orders as auto-placed or rewrite the ledger, so the dollar caps still hold for orders that go through the guard.
 - **Offline mode.** gemma gets plain chat with the recent conversation history, no tools, and nothing is synced back to Claude's session.
 - **Using a secret needs no approval** (consistent with the careless threat model); every use is written to the audit log.
 

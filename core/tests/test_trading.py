@@ -42,14 +42,49 @@ def test_over_limit_asks():
     assert check(order("6")) == "ask"
 
 
+def allowed(inp, when=NOW):
+    return row("allow", "place_equity_order", inp, 60, when)
+
+
 def test_daily_cap_asks():
-    done = [placed(order("7")), placed(order("7"))]  # $1,400 auto today
+    done = [allowed(order("7")), allowed(order("7"))]  # $1,400 auto today, counted from vaultd's allow rows
     inp = order("2")
     assert check(inp, done + [review(inp)]) == "ask"
-    yesterday = [placed(order("7"), NOW - timedelta(days=1))] * 2
+    yesterday = [allowed(order("7"), NOW - timedelta(days=1))] * 2
     assert check(inp, yesterday + [review(inp)]) == "allow"
     asked = [placed(order("7"), auto=False)] * 2  # owner-approved orders don't count
     assert check(inp, asked + [review(inp)]) == "allow"
+    both = done + [placed(order("7"))] * 2  # an allow and its place row count once
+    assert check(order("1"), both + [review(order("1"))]) == "allow"
+
+
+def test_checks_in_flight_count_toward_cap():
+    inp, ledger = order("4"), [review(order("4"))]
+    out = []
+    for _ in range(5):  # no place rows yet: the orders are still going out
+        out.append(check(inp, ledger))
+        if out[-1] == "allow":
+            ledger.append(allowed(inp))
+    assert out == ["allow", "allow", "allow", "ask", "ask"]  # $1,200 auto, then $1,600 would pass the cap
+
+
+def test_malformed_rows_do_not_crash():
+    bad = row("place", "place_equity_order", {"symbol": ["VOO"], "side": {"x": 1}}, 30 * 86400, auto=False)
+    assert check(order("1"), [bad, review(order("1"))]) == "allow"
+
+
+def test_huge_number_asks():
+    inp = order("1e999999999")
+    assert notional(inp, []) is None
+    assert check(inp) == "ask"
+
+
+def test_symbol_case_and_crypto_suffix():
+    lower = order("1", symbol="voo")
+    assert check(lower, cfg={**CFG, "deny_symbols": ["VOO"]}) == "deny"
+    assert check(lower, cfg={**CFG, "allow_symbols": ["voo"]}) == "allow"
+    btc = {"symbol": "btc-usd", "side": "buy", "type": "limit", "quantity": "1", "limit_price": "1"}
+    assert check(btc, [review(btc, tool="preview_crypto_order")], tool="place_crypto_order", cfg={**CFG, "deny_symbols": ["BTC"]}) == "deny"
 
 
 def test_no_review_denied():

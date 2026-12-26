@@ -38,9 +38,13 @@ def same(a: dict, b: dict) -> bool:
 def _dec(x) -> Decimal | None:
     try:
         d = Decimal(str(x))
-    except (InvalidOperation, ValueError):
+        return d if x is not None and d.is_finite() and 0 < d and d.adjusted() < 15 else None  # no order is 10^15 of anything
+    except (ArithmeticError, ValueError):  # InvalidOperation, Overflow
         return None
-    return d if x is not None and d.is_finite() and d > 0 else None
+
+
+def _sym(x) -> str:
+    return str(x).upper().removesuffix("-USD")
 
 
 def _quote(result) -> Decimal | None:
@@ -107,16 +111,16 @@ def _day_trades(ledger: list[dict], today) -> tuple[int, dict]:
     sides = {}
     for r in ledger:
         if r.get("kind") == "place" and isinstance(r.get("input"), dict):
-            sides.setdefault((_day(r), r["input"].get("symbol")), set()).add(r["input"].get("side"))
+            sides.setdefault((_day(r), _sym(r["input"].get("symbol"))), set()).add(str(r["input"].get("side")))
     trades = sum(1 for (day, _), s in sides.items() if day in days and {"buy", "sell"} <= s)
     return trades, {sym: s for (day, sym), s in sides.items() if day == today}
 
 
 def decide(tool: str, inp: dict, now: datetime, ledger: list[dict], cfg: dict, frozen: bool) -> tuple[str, str]:
-    name, sym = short(tool), inp.get("symbol")
+    name, sym = short(tool), _sym(inp.get("symbol"))
     if frozen:
         return "deny", "trading is stopped"
-    if sym is not None and sym in cfg["deny_symbols"]:
+    if "symbol" in inp and sym in map(_sym, cfg["deny_symbols"]):
         return "deny", f"{sym} is on the deny list"
     if name not in REVIEW_FOR:  # cancels and exercises
         return "ask", "needs the owner"
@@ -131,7 +135,7 @@ def decide(tool: str, inp: dict, now: datetime, ledger: list[dict], cfg: dict, f
     hours = inp.get("market_hours", "regular_hours")  # the server's default
     if hours not in cfg["auto_hours"] or (hours == "regular_hours" and not _regular_hours(now)):
         return "ask", "outside regular hours"
-    if cfg["allow_symbols"] and sym not in cfg["allow_symbols"]:
+    if cfg["allow_symbols"] and sym not in map(_sym, cfg["allow_symbols"]):
         return "ask", f"{sym} is not on the allow list"
     n = notional(inp, ledger)
     if n is None:
@@ -139,12 +143,14 @@ def decide(tool: str, inp: dict, now: datetime, ledger: list[dict], cfg: dict, f
     if n > Decimal(str(cfg["auto_limit_usd"])):
         return "ask", f"over ${cfg['auto_limit_usd']} per order"
     today, cap = now.astimezone(ET).date(), Decimal(str(cfg["daily_auto_limit_usd"]))
+    # Counted from vaultd's allow rows, written in the same step as the check, so orders still going out count too.
+    # An allow that is never placed still counts: the safe direction.
     spent = sum((notional(r["input"], ledger) or cap for r in ledger
-                 if r.get("kind") == "place" and r.get("auto") and _day(r) == today), Decimal(0))  # unknown size counts as the whole cap
+                 if r.get("kind") == "allow" and _day(r) == today), Decimal(0))  # unknown size counts as the whole cap
     if spent + n > cap:
         return "ask", f"over ${cfg['daily_auto_limit_usd']} auto today"
     trades, sides = _day_trades(ledger, today)
-    if {"buy": "sell", "sell": "buy"}.get(inp.get("side")) in sides.get(sym, set()) and trades >= cfg["max_day_trades_5d"]:
+    if {"buy": "sell", "sell": "buy"}.get(inp.get("side"), "") in sides.get(sym, set()) and trades >= cfg["max_day_trades_5d"]:
         return "ask", "day trade cap"
     return "allow", "within limits"
 

@@ -54,3 +54,15 @@ def test_trading_stop_and_resume(tmp_path, monkeypatch):
     cli.main(["trading", "resume"])
     assert not flag.exists()
     cli.main(["trading", "resume"])
+
+
+def test_trading_resume_cannot_remove_flag(monkeypatch, capsys):
+    monkeypatch.setenv("R2_TRADING_FREEZE", "/x/trading.freeze")
+
+    def denied(self, missing_ok=False):
+        raise PermissionError
+
+    monkeypatch.setattr(cli.Path, "unlink", denied)
+    with pytest.raises(SystemExit) as e:
+        cli.main(["trading", "resume"])
+    assert e.value.code != 0 and "root must remove /x/trading.freeze" in str(e.value.code) + capsys.readouterr().err

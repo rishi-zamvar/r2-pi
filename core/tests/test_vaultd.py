@@ -286,3 +286,13 @@ def test_trade_record_place_auto_set_by_vaultd(trade):
 def test_trade_record_only_trading_tools(trade):
     with pytest.raises(client.VaultUnavailable):
         client.call("trade_record", tool="Bash", input={}, result={})
+
+
+def test_truncated_ledger_line_skipped_and_audited(trade):
+    ledger, _, _ = trade
+    client.call("trade_record", tool=RH + "review_equity_order", input=BUY, result={})
+    with open(ledger, "a") as f:
+        f.write('{"ts": 1, "kind": "rev')  # power loss mid-write
+    assert client.call("trade_check", tool=RH + "place_equity_order", input=BUY)["decision"] == "allow"
+    audit = ledger.parent / "audit.jsonl"
+    assert any(json.loads(l)["op"] == "ledger_bad_line" for l in audit.read_text().splitlines())

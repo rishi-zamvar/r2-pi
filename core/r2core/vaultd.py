@@ -59,11 +59,22 @@ class Daemon:
         return self.audit.parent / "trading.jsonl"
 
     def trades(self) -> list[dict]:
+        """Ledger rows. A line cut short (power loss) is skipped and audited, so it can't fail every check."""
         try:
             # ponytail: reads the whole ledger per call; trim old rows if it grows large.
-            return [json.loads(l) for l in self.ledger.read_text().splitlines() if l.strip()]
+            lines = self.ledger.read_text().splitlines()
         except FileNotFoundError:
             return []
+        rows = []
+        for l in lines:
+            try:
+                r = json.loads(l) if l.strip() else None
+            except ValueError:
+                r = None
+                self.log("ledger_bad_line", os.getuid())
+            if isinstance(r, dict) and isinstance(r.get("ts"), (int, float)) and isinstance(r.get("input"), dict):
+                rows.append(r)
+        return rows
 
     def append(self, row: dict) -> None:
         """The ledger is only ever appended to."""
