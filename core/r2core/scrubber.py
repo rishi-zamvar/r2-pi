@@ -43,23 +43,27 @@ def _stored_spans(text: str, items: dict[str, str]) -> list[tuple[int, int, str]
 def _scan(text: str, vault: Vault, autostore: bool, source: str = ""):
     """Return (spans, labels): spans are (start, end, name) to replace; labels name every hit."""
     spans = _stored_spans(text, vault.items())
-    labels = [n for _, _, n in sorted(spans)]
     merged: list[list] = []  # overlapping findings become one span, so no fragment is left behind
     for f in sorted(detect(text), key=lambda f: f.start):
         if merged and f.start < merged[-1][1]:
             merged[-1][1] = max(merged[-1][1], f.end)
         else:
             merged.append([f.start, f.end, f.kind])
+    extra: list[str] = []
     for s, e, kind in merged:
-        f = Finding(s, e, kind, text[s:e])
-        if any(f.start < b and f.end > a for a, b, _ in spans) or vault.allowed(f.value):
-            continue
+        hit = [sp for sp in spans if s < sp[1] and e > sp[0]]
+        if any(a <= s and e <= b for a, b, _ in hit) or vault.allowed(text[s:e]):
+            continue  # wholly inside a stored value (or allowlisted)
+        if hit and autostore:  # partial overlap: one placeholder over the union, so no fragment stays
+            s, e = min(s, *(a for a, _, _ in hit)), max(e, *(b for _, b, _ in hit))
+            spans = [sp for sp in spans if sp not in hit]
         if autostore:
-            name = vault.add(_VAULT_TYPE.get(f.kind, f.kind), f.value, source)
-            spans.append((f.start, f.end, name))
-            labels.append(name)
+            name = vault.add(_VAULT_TYPE.get(kind, kind), text[s:e], source)
+            spans.append((s, e, name))
+            extra.append(name)
         else:
-            labels.append(f.kind)
+            extra.append(kind)
+    labels = [n for _, _, n in sorted(spans) if n not in extra] + extra
     return spans, labels
 
 

@@ -101,3 +101,21 @@ def test_stored_digits_need_boundaries(v):
     v.add("password", "123456", "chat")
     assert scrub("id 99123456789", v, "chat") == ("id 99123456789", [])
     assert scrub("id 123456.", v, "chat")[0] == "id ⟦PASSWORD_1⟧."
+
+
+@pytest.mark.parametrize("sub", [KEY[:12], KEY[10:], KEY[10:30]], ids=["prefix", "suffix", "middle"])
+def test_finding_partly_overlapping_stored_span_is_fully_scrubbed(v, sub):
+    v.add("password", sub, "chat")
+    text = f"use {KEY} now"
+    out, names = scrub(text, v, "chat")
+    assert out.count("⟦") == 1 and len(names) == 1
+    assert KEY[:6] not in out and KEY[-6:] not in out and sub[:6] not in out
+    assert restore(out, v) == text
+    v2 = contains_secret(text, v)
+    assert "api_key" in v2 or any(n.startswith("API_KEY") for n in v2)
+
+
+@pytest.mark.parametrize("sub", [KEY[:12], KEY[10:], KEY[10:30]], ids=["prefix", "suffix", "middle"])
+def test_contains_secret_reports_kind_for_partial_overlap(v, sub):
+    v.add("password", sub, "chat")
+    assert "api_key" in contains_secret(f"use {KEY} now", v)
