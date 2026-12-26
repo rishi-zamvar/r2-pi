@@ -100,8 +100,10 @@ _RULES = [
     ("secret", re.compile(
         # whitespace form: value must hold a digit; keep the whole non-space run minus one final . , ;
         r"\b(?:key|token|password|secret)\s+(?:is\s+)?[\"']?((?=[^\s\"']*\d)[^\s\"']{12,}?)[.,;]?(?![^\s\"'])", re.I), 1, _high_entropy),
-    # ponytail: URLs after = or : in config lines are flagged too; add an allowlist if too noisy
-    ("secret", re.compile(r"^[ \t]*[\w.-]+[ \t]*[:=][ \t]*[\"']?([^\s\"']{20,})", re.M), 1, _high_entropy),
+    # not URLs, <placeholders> or embedded key=value pairs (headers like "cc_version=1.2; x=y")
+    ("secret", re.compile(
+        r"^[ \t]*[\w.-]+[ \t]*[:=][ \t]*[\"']?(?!//|[A-Za-z][A-Za-z0-9+.-]*://|<[^<>\s]*>|[\w.-]+=)([^\s\"']{20,})", re.M),
+     1, _high_entropy),
 ]
 
 

@@ -261,3 +261,19 @@ async def test_real_png_still_forwarded(rig, vault):
     vault.add("api_key", AWS, "t")
     png = base64.b64encode(b"\x89PNG\r\n\x1a\n" + bytes(range(64))).decode()
     assert (await cli.post("/v1/messages", data=msg([_fake_image(png)]))).status == 200 and seen
+
+
+async def test_claude_code_system_prompt_forwarded(rig):
+    cli, seen, _, _ = rig
+    r = await cli.post("/v1/messages", data=body(
+        "x-anthropic-billing-header: cc_version=2.1.358.79a; cc_entrypoint=sdk-cli;\n"
+        "name: <short-kebab-case-slug>\n"
+        "https://json-schema.org/draft/2020-12/schema\n"
+        "Claude Code version 2026 release code"))
+    assert r.status == 200 and seen
+
+
+async def test_context_only_unstored_value_forwarded(rig):
+    cli, seen, _, _ = rig
+    r = await cli.post("/v1/messages", data=body("password: Xk9#mQ2$vL7pZ4wR"))
+    assert r.status == 200 and seen

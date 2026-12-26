@@ -75,6 +75,10 @@ def _strings(node, out: list[str]) -> None:
                 _strings(v, out)
 
 
+# format-anchored kinds only; context-gated ones are autostored upstream, so they block as stored values
+_BLOCK_KINDS = {"api_key", "private_key", "card", "ssn", "iban"}
+
+
 def _found(request: web.Request, raw: bytes, vault: Vault) -> list[str]:
     snap = _Snapshot(vault)
     texts = [request.path_qs, unquote(request.path_qs)]
@@ -98,7 +102,7 @@ def _found(request: web.Request, raw: bytes, vault: Vault) -> list[str]:
     labels: list[str] = []
     for t in texts:
         if t:
-            labels += [l for l in contains_secret(t, snap) if l not in labels]
+            labels += [l for l in contains_secret(t, snap, _BLOCK_KINDS) if l not in labels]
     return labels
 
 

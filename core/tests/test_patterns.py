@@ -101,3 +101,17 @@ def test_high_entropy_without_context_ignored():
 def test_secret_after_context_word_drops_only_sentence_ender(text, value):
     fs = detect(text)
     assert [(f.kind, f.value) for f in fs] == [("secret", value)]
+
+
+@pytest.mark.parametrize("text", [
+    "x-anthropic-billing-header: cc_version=2.1.358.79a; cc_entrypoint=sdk-cli;",
+    "name: <short-kebab-case-slug>",
+    "https://json-schema.org/draft/2020-12/schema",
+    "$schema: https://json-schema.org/draft/2020-12/schema",
+])
+def test_config_rule_skips_urls_and_placeholders(text):
+    assert not [f for f in detect(text) if f.kind == "secret"]
+
+
+def test_config_rule_still_flags_api_key_line():
+    assert [f for f in detect("api_key: Xk9#mQ2$vL7pZ4wR8nT3") if f.kind == "secret"]

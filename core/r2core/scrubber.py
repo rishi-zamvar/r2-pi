@@ -40,11 +40,13 @@ def _stored_spans(text: str, items: dict[str, str]) -> list[tuple[int, int, str]
     return spans
 
 
-def _scan(text: str, vault: Vault, autostore: bool, source: str = ""):
+def _scan(text: str, vault: Vault, autostore: bool, source: str = "", kinds=None):
     """Return (spans, labels): spans are (start, end, name) to replace; labels name every hit."""
     spans = _stored_spans(text, vault.items())
     merged: list[list] = []  # overlapping findings become one span, so no fragment is left behind
     for f in sorted(detect(text), key=lambda f: f.start):
+        if kinds is not None and f.kind not in kinds:
+            continue
         if merged and f.start < merged[-1][1]:
             merged[-1][1] = max(merged[-1][1], f.end)
         else:
@@ -79,8 +81,9 @@ def scrub(text: str, vault: Vault, source: str, autostore: bool = True) -> tuple
     return text, names
 
 
-def contains_secret(text: str, vault: Vault) -> list[str]:
-    return _scan(text, vault, autostore=False)[1]
+def contains_secret(text: str, vault: Vault, kinds=None) -> list[str]:
+    """kinds limits which detector kinds count; stored values always do."""
+    return _scan(text, vault, autostore=False, kinds=kinds)[1]
 
 
 def restore(text: str, vault: Vault) -> str:
