@@ -22,7 +22,7 @@
 - Every Claude model, subagents included, is pinned to `claude-opus-5-6` in root-owned managed settings.
 - The vault unlocks automatically (age identity on disk, readable only by `r2vault`). Phone unlock later changes how the identity is obtained, not the store format.
 - An approval that times out is a deny. Timeout: 600 s.
-- Trading guardrail values (`auto_limit_usd = 500`, owner rules pending) live in root-owned `/etc/r2/guardrails/trading.toml`. The Robinhood connector itself is a later sub-project.
+- Trading: Claude manages owner-supplied strategies through Robinhood's official trading MCP (Agentic account only). The guard's limits live in root-owned `/etc/r2/guardrails/trading.toml` (Task 10). Until the owner writes rules, these defaults apply: `auto_limit_usd = 500`, `daily_auto_limit_usd = 1500`, auto only for limit orders on equities in regular hours. Anything else asks.
 - Paths: code `/opt/r2` (root), vault `/srv/r2/vault` (r2vault, 0700), Claude's workspace `/srv/r2/work` (claude), sockets `/run/r2/` (group `r2sock`, 0660), guardrail config `/etc/r2/guardrails/` (root, 0644).
 
 ## Review Focus
@@ -52,6 +52,8 @@ core/
     runner.py       Agent SDK session as user claude, on /run/r2/runner.sock
     gateway.py      HTTP API + SSE for the owner, offline fallback to Ollama
     cli.py          r2 chat | r2 vault ... | r2-secret run
+    trading.py      trading guard: decide allow/ask/deny for Robinhood order tools, ledger
+    strategy.py     strategy runner: due strategies -> one Claude turn each
     guardrail.py    root updater: approve -> apply -> test -> restart or roll back (run by a root systemd path unit)
   tests/            one test file per module; tests/pi/ for on-device checks
 deploy/
@@ -293,7 +295,7 @@ def test_aba(): assert aba_ok("011000015") and not aba_ok("011000016")
   - `hooks` for `PreToolUse` and `PostToolUse` with matcher `*`, command `/opt/r2/venv/bin/python -m r2core.hooks pre|post`.
   - `permissions.deny`: `Read(/srv/r2/vault/**)`, `Read(/etc/r2/claude.env)`.
 - `system.md` is the spec's "Stakes in the system prompt" bullet, rewritten as direct instructions to Claude.
-- `trading.toml`: `auto_limit_usd = 500` and `rules = []  # owner to supply`.
+- `trading.toml`: see Task 10.
 - `r2.nft`: in the output chain, drop TCP 443 from `meta skuid claude` to Anthropic's published API ranges (copy them from Anthropic's IP-addresses docs page at build time). Only `127.0.0.1:8899` stays reachable for that user.
 - `install.sh` is idempotent and run as root over `ssh r2@r2.local -i ~/.ssh/r2_pi sudo`. It:
   - creates users `r2`, `claude` and `r2vault`, plus group `r2sock` containing `r2` and `claude`;
@@ -343,3 +345,94 @@ def test_aba(): assert aba_ok("011000015") and not aba_ok("011000016")
   Managed settings and `/etc/r2/guardrails` are symlinked into `/opt/r2/deploy` by `install.sh`, so one repo covers them.
 - [ ] **Step 4: Run.** Expected: PASS.
 - [ ] **Step 5: Commit** `"Guardrail changes need owner approval and passing tests"`
+
+### Task 10: Trading guard
+
+**Files:**
+- Create: `core/r2core/trading.py`, `deploy/trading.toml`, `deploy/trading-rules.md`
+- Modify: `core/r2core/vaultd.py` (ops `trade_check`, `trade_record`), `core/r2core/hooks.py` (route Robinhood tools), `deploy/managed-settings.json`, `deploy/install.sh`
+- Test: `core/tests/test_trading.py`, `core/tests/test_hooks.py`
+
+**Interfaces:**
+- Consumes: `client.call`, `approvals.ask`, `approvals.notify`.
+- Produces:
+  - `decide(tool:str, inp:dict, now:datetime, ledger:list[dict], cfg:dict, frozen:bool) -> tuple[str,str]`. Returns `("allow"|"ask"|"deny", reason)`. A pure function.
+  - `notional(inp:dict, ledger:list[dict]) -> Decimal | None`. Uses `quantity × limit_price`, or `dollar_amount`. For a market order sized by quantity, it uses the quote from the matching review. `None` if the size can't be worked out.
+  - vaultd ops:
+    - `trade_check {tool, input}` returns `{decision, reason}`. It loads the config, the ledger and the freeze flag itself.
+    - `trade_record {tool, input, result}` appends a line to `/srv/r2/vault/trading.jsonl`. The ledger is owned by `r2vault`, so Claude can't edit it.
+  - The freeze flag is the file `/run/r2/trading.freeze`. The gateway (user `r2`) creates it on "stop trading" or a triple-press; `r2 trading resume` removes it.
+- Guarded tools: `mcp__robinhood-trading__place_(equity|option|crypto|advanced)_order`, `cancel_.*_order`, `exercise_option`. Reads and alerts go through unchecked.
+- `trading.toml` (root, 0644). Every key is a machine-checked rule, and the owner's rules become more keys here:
+
+```toml
+auto_limit_usd = 500          # per order; above it, ask
+daily_auto_limit_usd = 1500   # sum of auto-placed orders per ET day; above it, ask
+auto_kinds = ["equity"]       # options, crypto, advanced: always ask
+auto_order_types = ["limit"]  # market/stop: ask
+auto_hours = ["regular_hours"]
+allow_symbols = []            # empty = any symbol
+deny_symbols = []             # always deny
+max_day_trades_5d = 3         # a buy and sell of one symbol on one ET day counts; at the cap, ask
+review_max_age_s = 300
+```
+
+- `trading-rules.md` (root) holds rules the owner writes in plain words that can't be a key. It is appended to the system prompt for strategy runs (Task 11). Claude follows these rules, but they are not enforced by code. Keep this split visible in the file's first line.
+- Decision order: frozen → deny. `deny_symbols` hit → deny. No review in the ledger matching symbol, side, type, quantity or dollar amount, and price within `review_max_age_s` → deny ("review first"). Cancels and exercises → ask. Any auto condition failing → ask. Otherwise allow, and `notify("Riolu bought …")` after the fill.
+- Robinhood's own app approval: when its setting `customer_approval_required` is on, every order also waits in the Robinhood app. `install.sh` prints `get_trade_approval_setting` and tells the owner to turn the setting off for the Agentic account if they want auto orders. The Agentic account balance stays the hard cap either way.
+- Connection: add the remote server `https://agent.robinhood.com/mcp/trading` to root-owned `/etc/claude-code/managed-mcp.json`. The owner does the OAuth login once as the `claude` user. Add `Read(/home/claude/.claude/.credentials.json)` to `permissions.deny`.
+
+- [ ] **Step 1: Write the failing tests** in `test_trading.py`, with `now` set to a Wednesday at 11:00 ET:
+  - `test_small_reviewed_limit_buy_allowed`: review then place 2 × $100 limit gives `allow`.
+  - `test_over_limit_asks`: 6 × $100 asks.
+  - `test_daily_cap_asks`: after $1,400 placed automatically today, a $200 order asks.
+  - `test_no_review_denied` and `test_stale_review_denied` (301 s old).
+  - `test_review_mismatch_denied`: the review was for 2 shares and the place is for 3.
+  - `test_frozen_denies_everything`, including a $1 order.
+  - `test_market_order_asks`, `test_after_hours_asks`, `test_option_asks`, `test_crypto_asks`, `test_cancel_asks`.
+  - `test_deny_symbol_denied`, `test_allowlist_excludes_others_asks`.
+  - `test_day_trade_cap_asks`: three round trips in 5 days, then a sell of a symbol bought today asks.
+  - `test_notional_market_uses_review_quote`.
+  - `test_unknown_size_asks`: `notional` returns None, so ask.
+  - In `test_hooks.py`, `test_robinhood_place_routes_to_trade_check`: `allow` passes, `ask` calls `approvals.ask` with `"Riolu wants to buy 6 VOO at $100.00 ($600)"`, and `deny` blocks with the reason. Also `test_robinhood_review_recorded_by_post_hook`.
+- [ ] **Step 2: Run** `pytest tests/test_trading.py tests/test_hooks.py -q`. Expected: FAIL.
+- [ ] **Step 3: Implement.** Use `Decimal` for money and `zoneinfo("America/New_York")` for the ET day. Regular hours are 9:30–16:00 ET, Monday–Friday. Market holidays aren't checked: Robinhood rejects or queues those orders, and the review step shows it. Mark this with a `ponytail:` comment.
+- [ ] **Step 4: Run.** Expected: PASS.
+- [ ] **Step 5: Commit** `"Trading guard for Robinhood order tools"`
+
+### Task 11: Strategy slot and runner
+
+**Files:**
+- Create: `core/r2core/strategy.py`, `deploy/r2-strategy.service`, `deploy/r2-strategy.timer`, `docs/strategies.md`
+- Modify: `core/r2core/cli.py`
+- Test: `core/tests/test_strategy.py`
+
+**Interfaces:**
+- Consumes: the runner socket (Task 7), `trading.toml`, `trading-rules.md`.
+- Produces: a strategy is a folder `/srv/r2/work/strategies/<name>/` holding:
+  - `strategy.md`: plain words from the owner. Thesis, universe, entry and exit signals, sizing, what to do on a loss.
+  - `strategy.toml`: `enabled = true`, `run_at = ["09:45", "15:30"]` (ET, weekdays), `budget_usd = 1000` (Claude's sizing target; the guard's limits still apply).
+  - `journal.md`: Claude appends what it saw, did and why on each run.
+- `due(strategies:list[Path], now:datetime, last_runs:dict[str,str]) -> list[str]` returns each enabled strategy with a `run_at` time between its last run and `now`. The function is pure.
+- `run_prompt(name:str, rules:str) -> str` returns this exact text:
+  > "Run strategy {name}. Read strategies/{name}/strategy.md and journal.md. Check positions, quotes and open orders with the Robinhood tools. Decide whether to trade. Review every order before placing it. Follow these owner rules: {rules}. Append to journal.md what you saw, what you did and why. If nothing to do, say so in one line."
+- CLI:
+  - `r2 strategy new <name>` copies a template.
+  - `r2 strategy list`.
+  - `r2 strategy run <name>` runs now.
+  - `r2 strategy tick` is called by the timer every 5 minutes. It runs what's due and stores last runs in `/srv/r2/work/strategies/.last_runs.json`.
+  - `r2 trading freeze|resume`.
+- `docs/strategies.md` is a one-page owner guide: how to plug in a strategy, and which rules are enforced by code versus followed by Claude.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `test_due_at_run_time`.
+  - `test_not_due_twice_same_slot`.
+  - `test_disabled_skipped`.
+  - `test_weekend_skipped`.
+  - `test_missed_slot_after_downtime_runs_once` (a Pi reboot shouldn't double-fire).
+  - `test_run_prompt_includes_rules`.
+  - `test_tick_sends_one_turn_per_due_strategy`, with a fake runner.
+- [ ] **Step 2: Run.** Expected: FAIL.
+- [ ] **Step 3: Implement.** Strategies run one at a time in the shared runner session, prefixed with `[strategy:<name>]` so the owner's chat history shows them. The timer is `OnCalendar=Mon..Fri *:0/5` with `Persistent=true`.
+- [ ] **Step 4: Run.** Expected: PASS. Then on the Pi, smoke-test without placing any order: create a `smoke` strategy whose text says "review 1 share of VOO at a $1 limit, never place", run `r2 strategy run smoke`, and check that `trading.jsonl` shows the review and no place.
+- [ ] **Step 5: Commit** `"Strategy slot and scheduled runner"`
