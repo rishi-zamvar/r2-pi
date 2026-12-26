@@ -4,7 +4,7 @@ Description=Apply guardrail patches (owner approves each one)
 [Service]
 Type=oneshot
 User=root
-EnvironmentFile=-/etc/r2/r2.env
+EnvironmentFile=-/etc/r2/vault.env
 # Each file is moved out of Claude's reach before use; symlinks and other non-files are discarded.
 ExecStart=/bin/sh -c 'mkdir -p -m 0700 /var/lib/r2/guardrail; \
   for f in /srv/r2/guardrail-inbox/* /srv/r2/guardrail-inbox/.[!.]*; do \

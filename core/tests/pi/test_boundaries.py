@@ -71,6 +71,30 @@ def audit_blocks() -> int:
         return sum('"op": "block"' in line for line in f)
 
 
+def test_claude_cannot_reach_gateway():
+    claude_exists_and()
+    url = "http://127.0.0.1:8787/chat"
+    assert as_user("claude", "curl", "-sS", "-m", "5", "-o", "/dev/null", url).returncode != 0
+    assert as_user("r2", "curl", "-sS", "-m", "5", "-o", "/dev/null", url).returncode == 0
+
+
+def test_claude_cannot_read_approval_topic_or_token():
+    files = ("/etc/r2/vault.env", "/etc/r2/claude.env")
+    claude_exists_and(*files)
+    for f in files:
+        assert as_user("claude", "cat", f).returncode != 0, f
+    pid = subprocess.run(["systemctl", "show", "r2-runner", "-p", "MainPID", "--value"], capture_output=True, text=True).stdout.strip()
+    assert "R2_NTFY_TOPIC" not in open(f"/proc/{pid}/environ").read()
+
+
+def test_bubblewrap_works_for_claude():
+    """Same sandboxing as r2-runner.service, which Claude Code's Bash sandbox runs under."""
+    props = ["User=claude", "NoNewPrivileges=yes", "ProtectSystem=strict", "PrivateTmp=yes", "ProtectKernelTunables=yes"]
+    p = subprocess.run(["systemd-run", "--wait", "--pipe", "--quiet", *(a for x in props for a in ("-p", x)),
+                        "bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "echo", "ok"], capture_output=True, text=True)
+    assert p.returncode == 0 and p.stdout.strip() == "ok", p.stderr
+
+
 @needs_token
 def test_end_to_end_secret_never_leaves():
     blocks = audit_blocks()
@@ -87,13 +111,14 @@ def test_end_to_end_secret_never_leaves():
 
 @needs_token
 def test_offline_answer():
-    rule = "meta skuid r2vault tcp dport 443 drop"
-    subprocess.run(["nft", "insert", "rule", "inet", "r2", "output", *rule.split()], check=True)
+    tag = "r2-test-offline"
+    subprocess.run(["nft", "insert", "rule", "inet", "r2", "output", "meta", "skuid", "r2vault", "tcp", "dport", "443", "drop",
+                    "comment", f'"{tag}"'], check=True)
     try:
         out = chat("hi")
     finally:
         rules = subprocess.run(["nft", "-a", "list", "chain", "inet", "r2", "output"], capture_output=True, text=True).stdout
-        for h in re.findall(r"skuid \S*r2vault\S* tcp dport 443 drop # handle (\d+)", rules):
+        for h in re.findall(rf'comment "{tag}" # handle (\d+)', rules):
             subprocess.run(["nft", "delete", "rule", "inet", "r2", "output", "handle", h], check=True)
     assert out.startswith("[offline]") or "\n[offline]" in out, out
     assert out.replace("[offline]", "").strip(), out

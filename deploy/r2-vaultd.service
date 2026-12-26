@@ -9,8 +9,13 @@ SupplementaryGroups=r2sock
 Environment=R2_VAULT_DIR=/srv/r2/vault
 Environment=R2_VAULT_IDENTITY=/srv/r2/vault/identity.txt
 EnvironmentFile=/etc/r2/vaultd.env
+# ntfy topic for approvals: only vaultd, the proxy and root can read it.
+EnvironmentFile=-/etc/r2/vault.env
 # A stale or squatted socket must never outlive a restart.
 ExecStartPre=+/bin/rm -f /run/r2/vault.sock
+# No NoNewPrivileges: `run` needs sudo to become claude.
+ProtectSystem=strict
+ReadWritePaths=/srv/r2/vault /run/r2
 ExecStart=/opt/r2/venv/bin/python -I -m r2core.vaultd
 Restart=always
 RestartSec=2

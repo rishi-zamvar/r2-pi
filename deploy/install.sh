@@ -3,7 +3,7 @@
 #   sudo sh deploy/install.sh
 # Never prompts. Owner-only values live in /etc/r2 and are never committed:
 #   /etc/r2/claude.env  CLAUDE_CODE_OAUTH_TOKEN=...   (from `claude setup-token`)
-#   /etc/r2/r2.env      R2_NTFY_TOPIC=...             (private ntfy topic for alerts and approvals)
+#   /etc/r2/vault.env   R2_NTFY_TOPIC=...             (private ntfy topic; readable by root and r2vault only)
 set -eu
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -72,12 +72,14 @@ put "$D/managed-settings.json" /etc/claude-code/managed-settings.json 0644
 put "$D/system.md" /etc/r2/guardrails/system.md 0644
 put "$D/r2.nft" /etc/r2/r2.nft 0644
 [ -e /etc/r2/claude.env ] || : > /etc/r2/claude.env
-chown root:claude /etc/r2/claude.env && chmod 0640 /etc/r2/claude.env
+chown root:root /etc/r2/claude.env && chmod 0600 /etc/r2/claude.env  # systemd reads it as root
 grep -q '^CLAUDE_CODE_OAUTH_TOKEN=.' /etc/r2/claude.env ||
   echo "NOTICE: no Claude token. Run 'claude setup-token' and add CLAUDE_CODE_OAUTH_TOKEN=... to /etc/r2/claude.env, then: systemctl restart r2-runner"
-[ -e /etc/r2/r2.env ] || printf '# Private ntfy topic for alerts and approvals (owner sets it):\n# R2_NTFY_TOPIC=\n' > /etc/r2/r2.env
-chmod 0600 /etc/r2/r2.env
-grep -q '^R2_NTFY_TOPIC=.' /etc/r2/r2.env || echo "NOTICE: no R2_NTFY_TOPIC in /etc/r2/r2.env; approvals will deny until it is set."
+# The topic must stay out of Claude's reach, or Claude could approve its own requests.
+[ -e /etc/r2/r2.env ] && [ ! -e /etc/r2/vault.env ] && mv /etc/r2/r2.env /etc/r2/vault.env
+[ -e /etc/r2/vault.env ] || printf '# Private ntfy topic for alerts and approvals (owner sets it):\n# R2_NTFY_TOPIC=\n' > /etc/r2/vault.env
+chown root:r2vault /etc/r2/vault.env && chmod 0640 /etc/r2/vault.env
+grep -q '^R2_NTFY_TOPIC=.' /etc/r2/vault.env || echo "NOTICE: no R2_NTFY_TOPIC in /etc/r2/vault.env; approvals will deny until it is set."
 echo "R2_OWNER_UIDS=$(id -u r2)" > /etc/r2/vaultd.env
 echo "R2_BIND=$(tailscale ip -4 2>/dev/null | head -1 || true)" > /etc/r2/gateway.env
 

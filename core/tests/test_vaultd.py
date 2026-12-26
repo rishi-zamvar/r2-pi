@@ -185,3 +185,35 @@ def test_owner_ops_denied_for_other_uids(srv, monkeypatch, uid_env):
             client.call(op, **f)
     monkeypatch.setenv("R2_OWNER_UIDS", str(os.getuid()))
     assert client.call("list")["entries"] == [["KEEP_ME", "secret"]]
+
+
+def test_ask_scrubs_action_and_audits(srv, monkeypatch):
+    vault, audit = srv
+    key = fake_key("ghp_")
+    sent = []
+    monkeypatch.setattr(vaultd.approvals, "ask", lambda action: sent.append(action) or True)
+    assert client.call("ask", action="Run: curl -H 'token " + key + "' x")["approved"] is True
+    assert key not in sent[0] and "⟦API_KEY_1⟧" in sent[0]
+    rows = [json.loads(l) for l in audit.read_text().splitlines()]
+    assert any(r["op"] == "ask" for r in rows) and key not in audit.read_text() and "curl" not in audit.read_text()
+
+
+def test_ask_failure_is_refused(srv, monkeypatch):
+    def boom(action):
+        raise KeyError("R2_NTFY_TOPIC")
+
+    monkeypatch.setattr(vaultd.approvals, "ask", boom)
+    with pytest.raises(client.VaultUnavailable):
+        client.call("ask", action="git push")
+
+
+def test_ask_does_not_block_other_requests(srv, monkeypatch):
+    import time
+    monkeypatch.setattr(vaultd.approvals, "ask", lambda action: time.sleep(2) or False)
+    t = threading.Thread(target=lambda: client.call("ask", action="git push"))
+    t.start()
+    time.sleep(0.3)
+    start = time.time()
+    client.call("check", text="hello")
+    assert time.time() - start < 1
+    t.join()

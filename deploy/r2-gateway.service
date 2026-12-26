@@ -7,8 +7,8 @@ Wants=r2-vaultd.service r2-runner.service
 User=r2
 Group=r2
 SupplementaryGroups=r2sock
-EnvironmentFile=-/etc/r2/r2.env
 EnvironmentFile=-/etc/r2/gateway.env
+NoNewPrivileges=yes
 ExecStart=/opt/r2/venv/bin/python -I -m r2core.gateway
 # Binding the Tailscale address fails until tailscaled is up; retry.
 Restart=always

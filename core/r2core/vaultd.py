@@ -13,6 +13,7 @@ import sys
 import time
 from pathlib import Path
 
+from . import approvals
 from .scrubber import NAME, PLACEHOLDER, contains_secret, handle_command, restore, scrub
 from .vault import Vault
 
@@ -88,6 +89,10 @@ class Daemon:
         if op == "block":
             self.log(op, uid, req.get("names", []), req.get("detectors", []))
             return {}
+        if op == "ask":  # vaultd alone holds the ntfy topic, so Claude can't answer its own approvals
+            text, names = scrub(str(req["action"])[:1000], v, "ask", autostore=True)  # the action goes off the Pi
+            self.log(op, uid, names)
+            return {"approved": await asyncio.to_thread(approvals.ask, text) is True}
         if op == "fill":
             allowed = [int(u) for u in os.environ.get("R2_FILL_UIDS", "").split(",") if u.strip()]
             if uid not in allowed:

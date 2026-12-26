@@ -334,7 +334,7 @@ def test_hide_more_content_keys():
 
 
 def broken_import(mode, stdin):
-    code = "import sys, runpy; sys.modules['r2core.approvals'] = None; runpy.run_module('r2core.hooks', run_name='__main__')"
+    code = "import sys, runpy; sys.modules['r2core.client'] = None; runpy.run_module('r2core.hooks', run_name='__main__')"
     return subprocess.run([sys.executable, "-c", code, mode], input=stdin, capture_output=True, text=True)
 
 
@@ -355,3 +355,27 @@ def test_hide_type_keys_only_short_strings_kept():
     long = "S" * 64
     got = hooks._hide({"structuredContent": {"type": {"apiKey": REAL}, "key_type": long, "mimeType": "text/plain"}})
     assert got == {"structuredContent": {"type": {"apiKey": HIDDEN}, "key_type": HIDDEN, "mimeType": "text/plain"}}
+
+
+def test_ask_goes_through_vaultd(monkeypatch):
+    """The ntfy topic lives only with vaultd; the hook (user claude) asks over the socket."""
+    seen = []
+
+    def call(op, **f):
+        seen.append((op, f))
+        return {"ok": True, "approved": True}
+
+    monkeypatch.setattr(hooks, "call", call)
+    assert decision(pre(tool_name="Bash", tool_input={"command": "git push"}))[0] == "allow"
+    assert seen[0][0] == "ask" and "git push" in seen[0][1]["action"] and seen[0][1]["timeout"] >= 660
+
+
+@pytest.mark.parametrize("reply", [{"ok": True, "approved": False}, {"ok": True}, VaultUnavailable("not allowed")])
+def test_ask_denied_or_vaultd_down_denies(monkeypatch, reply):
+    def call(op, **f):
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(hooks, "call", call)
+    assert decision(pre(tool_name="Bash", tool_input={"command": "git push"}))[0] == "deny"

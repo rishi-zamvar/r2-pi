@@ -12,10 +12,14 @@ Environment=HOME=/home/claude
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
 Environment=DISABLE_AUTOUPDATER=1
 EnvironmentFile=-/etc/r2/claude.env
-EnvironmentFile=-/etc/r2/r2.env
 # Claude never runs without the egress rules in place.
 ExecStartPre=+/usr/sbin/nft -f /etc/r2/r2.nft
 ExecStartPre=+/bin/rm -f /run/r2/runner.sock
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/r2/work /srv/r2/guardrail-inbox /home/claude /run/r2
+PrivateTmp=yes
+ProtectKernelTunables=yes
 ExecStart=/opt/r2/venv/bin/python -I -m r2core.runner
 Restart=always
 RestartSec=2

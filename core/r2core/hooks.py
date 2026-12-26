@@ -11,11 +11,10 @@ import sys
 import tempfile
 
 try:
-    from .approvals import ask
     from .client import VaultUnavailable, call
     _BROKEN = False
 except Exception:  # main() then denies every pre call
-    ask = call = None
+    call = None
     VaultUnavailable = Exception
     _BROKEN = True
 
@@ -222,6 +221,11 @@ def _restore_to_disk(data: dict) -> dict | None:
             return _decide("deny", "Edit failed: old_string matches more than once.")
         _write(path, body.replace(old, new))
     return _decide("deny", SAVED)
+
+
+def ask(action: str) -> bool:
+    """vaultd asks the owner; its 600 s approval timeout fits inside this one."""
+    return call("ask", action=action, timeout=700).get("approved") is True
 
 
 def pre(data: dict) -> dict | None:
