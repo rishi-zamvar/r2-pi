@@ -73,3 +73,18 @@ def test_bad_identity_raises_VaultError(paths, tmp_path):
 def test_file_is_owner_only(paths):
     Vault(*paths).add("card", "val", "chat")
     assert (paths[0] / "vault.age").stat().st_mode & 0o077 == 0
+
+
+def test_failed_write_keeps_old_vault(paths, monkeypatch):
+    v = Vault(*paths)
+    v.add("card", "early", "chat")
+
+    def boom(*a):
+        raise OSError("replace failed")
+
+    monkeypatch.setattr("os.replace", boom)
+    with pytest.raises(OSError):
+        v.add("card", "late", "chat")
+    monkeypatch.undo()
+    assert not (paths[0] / "vault.tmp").exists()
+    assert Vault(*paths).items() == {"CARD_1": "early"}

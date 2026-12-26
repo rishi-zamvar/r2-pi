@@ -46,11 +46,14 @@ class Vault:
         except BaseException:
             tmp.unlink(missing_ok=True)
             raise
-        dfd = os.open(self.file.parent, os.O_RDONLY)
-        try:
-            os.fsync(dfd)
-        finally:
-            os.close(dfd)
+        try:  # best effort: the replace already succeeded
+            dfd = os.open(self.file.parent, os.O_RDONLY)
+            try:
+                os.fsync(dfd)
+            finally:
+                os.close(dfd)
+        except OSError:
+            pass
 
     def add(self, type: str, value: str, source: str, name: str | None = None) -> str:
         data = self._load()
