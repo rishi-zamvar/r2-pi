@@ -6,13 +6,14 @@ build-backend = "setuptools.build_meta"
 name = "r2core"
 version = "0.1.0"
 requires-python = ">=3.13"
-dependencies = ["pyrage"]
+dependencies = ["pyrage", "aiohttp"]
 
 [project.optional-dependencies]
-test = ["pytest"]
+test = ["pytest", "pytest-aiohttp"]
 
 [tool.setuptools]
 packages = ["r2core"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+asyncio_mode = "auto"
