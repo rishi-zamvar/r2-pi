@@ -15,6 +15,12 @@ put() {
   install -m "$3" -o "${4:-root}" -g "${5:-root}" "$1" "$2"
 }
 
+# link TARGET LINK: make LINK a symlink to TARGET, keeping the first real file we replaced as LINK.r2bak.
+link() {
+  if [ ! -L "$2" ] && [ -e "$2" ] && [ ! -e "$2.r2bak" ]; then cp -p "$2" "$2.r2bak"; fi
+  ln -sf "$1" "$2"
+}
+
 echo "== packages"
 missing=""
 for p in bubblewrap socat git rsync curl nftables python3-venv sudo; do
@@ -34,6 +40,7 @@ echo "== directories"
 install -d -m 0755 -o root -g root /srv/r2 /etc/r2 /etc/r2/guardrails /etc/claude-code
 install -d -m 0700 -o r2vault -g r2vault /srv/r2/vault
 install -d -m 0750 -o claude -g claude /srv/r2/guardrail-inbox
+install -d -m 0700 -o root -g root /srv/r2/guardrail-applied
 # o+x only: vaultd (r2vault) must enter Claude's cwd to run `r2-secret run` commands there.
 install -d -m 0751 -o claude -g claude /srv/r2/work
 # setgid: sockets get group r2sock; sticky: nobody can unlink another user's socket.
@@ -44,12 +51,25 @@ systemd-tmpfiles --create /etc/tmpfiles.d/r2.conf
 echo "== code in /opt/r2 (root-owned git repo)"
 install -d -m 0755 -o root -g root /opt/r2
 rsync -a --delete --chown=root:root --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
-  --exclude /venv --exclude /.git --exclude /.gitignore --exclude .venv --exclude __pycache__ --exclude '*.egg-info' \
+  --exclude /venv --exclude /deploy --exclude /.git --exclude /.gitignore --exclude .venv --exclude __pycache__ --exclude '*.egg-info' \
   "$REPO/core/" /opt/r2/
 printf 'venv/\n__pycache__/\n*.egg-info/\n' > /opt/r2/.gitignore
+# Guardrail files live in the /opt/r2 repo so owner-approved patches cover them (symlinked below).
+install -d -m 0755 -o root -g root /opt/r2/deploy
+for f in managed-settings.json system.md; do install -m 0644 -o root -g root "$D/$f" "/opt/r2/deploy/$f"; done
 [ -d /opt/r2/.git ] || git -C /opt/r2 init -q
 git -C /opt/r2 add -A
 git -C /opt/r2 -c user.name=r2-install -c user.email=r2-install@localhost commit -q -m "install $(date -u +%FT%TZ)" >/dev/null || true
+# Re-apply owner-approved guardrail patches that the sync above overwrote, oldest first.
+for p in /srv/r2/guardrail-applied/*.patch; do
+  [ -f "$p" ] || continue
+  if git -C /opt/r2 apply --check "$p" 2>/dev/null; then
+    git -C /opt/r2 apply "$p" && git -C /opt/r2 add -A &&
+      git -C /opt/r2 -c user.name=r2-install -c user.email=r2-install@localhost commit -q -m "reapply $(basename "$p")" >/dev/null
+  else
+    echo "NOTICE: $p no longer applies; skipped"
+  fi
+done
 [ -x /opt/r2/venv/bin/python ] || python3 -m venv /opt/r2/venv
 /opt/r2/venv/bin/pip install -q -e '/opt/r2[test,runner]'
 chown -R root:root /opt/r2
@@ -68,8 +88,8 @@ ln -sf "$(/opt/r2/venv/bin/python -I -c 'import claude_agent_sdk, os; print(os.p
 /usr/local/bin/claude --version
 
 echo "== settings and owner files"
-put "$D/managed-settings.json" /etc/claude-code/managed-settings.json 0644
-put "$D/system.md" /etc/r2/guardrails/system.md 0644
+link /opt/r2/deploy/managed-settings.json /etc/claude-code/managed-settings.json
+link /opt/r2/deploy/system.md /etc/r2/guardrails/system.md
 put "$D/r2.nft" /etc/r2/r2.nft 0644
 [ -e /etc/r2/claude.env ] || : > /etc/r2/claude.env
 chown root:root /etc/r2/claude.env && chmod 0600 /etc/r2/claude.env  # systemd reads it as root
