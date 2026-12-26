@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>R2 design</title>
-<meta name="claude:search" content="Design for R2, a pocket AI assistant on a Raspberry Pi with a tiny Whisplay screen and one button. A working prototype of its screens in a Pokémon battle-screen style with animated party sprites, plus how the single button works, the main flows, trading limits, sign-up code handling and connectors. Looks like a Pokéwalker or a DS battle screen.">
+<meta name="claude:search" content="Design for R2, a pocket AI assistant on a Raspberry Pi with a tiny Whisplay screen and one button. A clickable prototype: your partner Pokémon stands in a cozy room beside a little chalkboard and presents updates and a morning brief; a Pokémon-style menu leads to calendar, to-do bag, mail, money with trading strategy, party and live work. Real Gen 5 animated sprites.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Pixelify+Sans:wght@500;700&display=swap">
 <style>
@@ -13,7 +13,7 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Atkinson Hyperlegible",system-ui,sans-serif;overflow-x:clip}
 ::selection{background:var(--amber);color:#2b1d1a}
 h1,h2,h3{font-family:"Pixelify Sans",sans-serif;line-height:1.08;margin:0 0 .45em;font-weight:700}
-h1{font-size:clamp(32px,6vw,46px)}h2{font-size:clamp(26px,4.4vw,34px)}h3{font-size:20px}
+h1{font-size:clamp(32px,5vw,46px)}h2{font-size:clamp(26px,4.4vw,34px)}h3{font-size:20px}
 p{margin:0 0 1em}
 .band{padding:clamp(32px,6vw,64px) max(5vw,16px)}
 .wrap{max-width:760px;margin:0 auto}
@@ -22,65 +22,110 @@ p{margin:0 0 1em}
 a{color:var(--amber)}
 
 /* ---------- device ---------- */
-.hero{display:grid;gap:28px;justify-items:center;margin-top:24px}
-.shell{width:min(100%,380px);background:linear-gradient(#e8e2d6,#cfc6b4);border-radius:46px 46px 70px 70px;padding:26px 26px 30px;box-shadow:inset 0 -8px 0 #b3a891,inset 0 4px 0 #fffaf0,0 26px 40px -20px #000d;position:relative}
-.shell .led{position:absolute;top:14px;left:50%;margin-left:-6px;width:12px;height:12px;border-radius:50%;background:#555;box-shadow:0 0 0 2px #9c9282}
+.hero{display:grid;gap:28px;justify-items:center;max-width:1100px;margin:0 auto}
+@media(min-width:1000px){.hero{grid-template-columns:minmax(0,500px) minmax(0,1fr);align-items:center;justify-items:start}}
+.shell{width:100%;max-width:500px;background:linear-gradient(#efe8da,#d6ccb8);border-radius:46px 46px 74px 74px;padding:30px 28px 30px;box-shadow:inset 0 -8px 0 #b3a891,inset 0 4px 0 #fffaf0,0 26px 40px -20px #000d;position:relative}
+.shell .led{position:absolute;top:12px;left:50%;margin-left:-6px;width:12px;height:12px;border-radius:50%;background:#555;box-shadow:0 0 0 2px #9c9282}
 .shell .led.on{box-shadow:0 0 0 2px #9c9282,0 0 14px 3px var(--lc)}
-.bezel{background:#2f3238;border-radius:16px;padding:14px;box-shadow:inset 0 3px 0 #1b1d21}
+.bezel{background:#2f3238;border-radius:16px;padding:12px;box-shadow:inset 0 3px 0 #1b1d21}
 .screen{position:relative;width:100%;aspect-ratio:240/280;overflow:hidden;border-radius:4px;background:#000}
-.lcd{position:absolute;left:0;top:0;width:240px;height:280px;transform-origin:0 0;font:11px/1.25 "Pixelify Sans",sans-serif;color:#383838;image-rendering:pixelated}
+.lcd{position:absolute;left:0;top:0;width:240px;height:280px;transform-origin:0 0;font:13px/1.25 "Pixelify Sans",sans-serif;color:#383838;overflow:hidden}
+.lcd img{image-rendering:pixelated}
 .below{display:flex;align-items:center;justify-content:space-between;margin-top:20px;padding:0 6px}
 .grill{display:grid;grid-template-columns:repeat(4,6px);gap:5px}.grill i{width:6px;height:6px;border-radius:50%;background:#a89e8a}
 .btn{width:92px;height:92px;border-radius:50%;border:0;cursor:pointer;background:radial-gradient(circle at 40% 35%,#ff9a7a,#d9452c 60%,#a83a28);box-shadow:inset 0 -6px 0 #8a2a1a,0 6px 0 #9c9282,0 10px 14px -6px #000a;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 .btn:active,.btn.down{transform:translateY(4px);box-shadow:inset 0 -3px 0 #8a2a1a,0 2px 0 #9c9282}
 .btn:focus-visible{outline:4px solid var(--amber);outline-offset:4px}
-.brand{font:700 13px "Pixelify Sans";color:#7d725e;letter-spacing:0}
+.brand{font:700 13px "Pixelify Sans";color:#7d725e}
 
-/* screen content */
-.top{position:absolute;left:0;right:0;top:0;height:16px;background:#383838;color:#f8f8f8;display:flex;justify-content:space-between;align-items:center;padding:0 6px;font-size:10px;z-index:3}
-.bg{position:absolute;inset:16px 0 0 0;background:linear-gradient(#c8eef8 0,#e8f8f8 46%,#a8e088 46%,#88d070 100%)}
-.bg.night{background:linear-gradient(#384868 0,#586890 46%,#4a7048 46%,#3c6040 100%)}
-.bg.dex{background:#e84838}
-.plat{position:absolute;border-radius:50%;background:#b8e890;box-shadow:inset 0 -4px 0 #78b858}
-.mon{position:absolute;image-rendering:pixelated;transform:translateX(-50%);bottom:0}
-.hpbox{position:absolute;background:#f8f8e8;border:2px solid #484848;border-radius:6px 0 6px 0;padding:3px 6px 4px;box-shadow:2px 2px 0 #00000030;width:118px;z-index:2}
-.hpbox b{font-weight:700;display:flex;justify-content:space-between}
-.bar{display:flex;align-items:center;gap:3px;margin-top:2px;font-size:8px;font-weight:700;color:#f8b030}
-.bar span{flex:1;height:6px;background:#506858;border:1px solid #383838;border-radius:3px;position:relative;overflow:hidden}
-.bar span i{position:absolute;inset:0 auto 0 0;background:#58d080}
-.bar span i.y{background:#f8e038}.bar span i.r{background:#f85838}.bar span i.x{background:#40a8f8}
-.tbox{position:absolute;left:4px;right:4px;bottom:4px;min-height:62px;background:#f8f8f8;border:3px solid #484848;border-radius:8px;box-shadow:inset 0 0 0 2px #d8d0b8;padding:7px 9px;font-size:12px;line-height:1.35;z-index:2;text-shadow:1px 1px 0 #d0d0c8}
-.tbox .more{position:absolute;right:8px;bottom:6px;width:0;height:0;border:5px solid transparent;border-top:6px solid #e84838;border-bottom:0;animation:bob .6s steps(2) infinite}
-.menu{position:absolute;right:4px;bottom:4px;width:124px;background:#f8f8f8;border:3px solid #484848;border-radius:8px;box-shadow:inset 0 0 0 2px #d8d0b8;display:grid;grid-template-columns:1fr 1fr;padding:6px 4px;gap:4px 0;z-index:3;font-size:12px;font-weight:700}
-.menu span{padding-left:12px;position:relative}
-.menu span.on::before{content:"";position:absolute;left:2px;top:3px;border:4px solid transparent;border-left:6px solid #383838;border-right:0}
-.tbox.withmenu{right:130px}
-.wave{display:flex;gap:3px;align-items:center;height:22px;margin-top:4px}.wave i{width:5px;height:30%;background:#40a8f8;animation:wv .7s steps(3) infinite}
+/* screen: shared */
+.top{position:absolute;left:0;right:0;top:0;height:20px;background:#483830;color:#f8f0d8;display:flex;justify-content:space-between;align-items:center;padding:0 7px;font-size:12px;font-weight:700;z-index:4}
+.top i{font-style:normal;color:#f8b860}
+.tbox{position:absolute;left:4px;right:4px;bottom:4px;min-height:68px;background:#fcfcf4;border:3px solid #584840;border-radius:8px;box-shadow:inset 0 0 0 2px #e0d4b8;padding:8px 10px;font-size:13px;line-height:1.35;z-index:3}
+.tbox small{display:block;color:#8a7a6a;font-size:11px;margin-top:2px}
+.tbox .more{position:absolute;right:9px;bottom:7px;width:0;height:0;border:5px solid transparent;border-top:6px solid #e84838;border-bottom:0;animation:bob .6s steps(2) infinite}
+.tbox.withmenu{right:126px}
+.menu4{position:absolute;right:4px;bottom:4px;width:118px;height:68px;background:#fcfcf4;border:3px solid #584840;border-radius:8px;box-shadow:inset 0 0 0 2px #e0d4b8;display:grid;grid-template-columns:1fr 1fr;align-content:center;padding:4px;gap:6px 0;z-index:4;font-size:13px;font-weight:700}
+.menu4 span{padding-left:13px;position:relative}
+.on-arrow::before,.menu4 span.on::before{content:"";position:absolute;left:2px;top:4px;border:4px solid transparent;border-left:6px solid #383838;border-right:0}
+@keyframes bob{50%{transform:translateY(2px)}}
+
+/* room scene */
+.room{position:absolute;inset:20px 0 0;background:linear-gradient(#fbe9c6,#f6dcae 62%,#e9c58f 62%,#e9c58f 64%,#d9a86c 64%);overflow:hidden}
+.room::before{content:"";position:absolute;left:0;right:0;top:0;height:10px;background:repeating-linear-gradient(90deg,#f2cf98 0 12px,#f8e0b4 12px 24px)}
+.room::after{content:"";position:absolute;left:0;right:0;bottom:0;height:36%;background:repeating-linear-gradient(90deg,transparent 0 39px,#c08a52 39px 41px),repeating-linear-gradient(transparent 0 19px,#c99560 19px 21px)}
+.room .win{position:absolute;left:14px;top:22px;width:58px;height:46px;background:linear-gradient(#a8dcf8,#d8f0fc);border:4px solid #b07840;box-shadow:inset 0 0 0 2px #fff8;z-index:1}
+.room .win::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:3px;margin-left:-1px;background:#b07840}
+.room .plant{position:absolute;left:2px;bottom:84px;width:22px;height:30px;z-index:1;background:radial-gradient(circle at 50% 30%,#68b848 0 9px,transparent 10px),linear-gradient(transparent 16px,#c05a3a 16px);border-radius:0 0 4px 4px}
+.room.dim{filter:brightness(.45) saturate(.6)}
+.shadow{position:absolute;width:64px;height:12px;border-radius:50%;background:#7a4a2240;z-index:1}
+.mon{position:absolute;transform:translateX(-50%);z-index:2}
+.board{position:absolute;z-index:2;background:#2f5a46;border:5px solid #9a6534;border-radius:3px;box-shadow:inset 0 0 0 2px #24483a,3px 3px 0 #0003;color:#f4f0dc;padding:5px 7px;font-size:12px}
+.board::before,.board::after{content:"";position:absolute;bottom:-26px;width:5px;height:22px;background:#9a6534}
+.board::before{left:16px;transform:skewX(8deg)}.board::after{right:16px;transform:skewX(-8deg)}
+.board .bt{font-weight:700;font-size:13px;color:#f8d878;display:flex;justify-content:space-between;border-bottom:2px dashed #f4f0dc55;padding-bottom:2px;margin-bottom:3px}
+.board .br{display:grid;grid-template-columns:auto 1fr;gap:6px;padding:2px 0;line-height:1.2}
+.board .br b{color:#f8a878}
+.board .big{font-size:15px;font-weight:700;line-height:1.15;margin:2px 0}
+.cbar{display:flex;align-items:center;gap:4px;margin-top:4px;font-size:10px;font-weight:700;color:#f8d878}
+.cbar span{flex:1;height:7px;background:#1c3a2c;border:1px solid #f4f0dc88;border-radius:3px;position:relative;overflow:hidden}
+.cbar span i{position:absolute;inset:0 auto 0 0;background:#78d878}
+.wave{display:flex;gap:4px;align-items:center;height:30px;margin-top:8px;justify-content:center}.wave i{width:6px;height:30%;background:#f8d878;animation:wv .7s steps(3) infinite}
 .wave i:nth-child(2){animation-delay:.1s}.wave i:nth-child(3){animation-delay:.3s}.wave i:nth-child(4){animation-delay:.15s}.wave i:nth-child(5){animation-delay:.4s}
 @keyframes wv{50%{height:100%}}
-@keyframes bob{50%{transform:translateY(2px)}}
-.dexp{position:absolute;inset:24px 6px 6px;background:#f8f8f8;border:3px solid #484848;border-radius:6px;padding:6px 8px;font-size:11px}
-.dexp .h{font-weight:700;font-size:13px;border-bottom:2px solid #e84838;margin-bottom:4px;display:flex;justify-content:space-between}
-.dexp .l{display:grid;grid-template-columns:40px 1fr;gap:4px;padding:3px 0;border-bottom:1px dotted #c0c0b0}
-.dexp .l b{color:#e84838}
-.party{position:absolute;inset:20px 4px 4px;display:grid;gap:3px;align-content:start}
-.slot{background:#58a8e8;border:2px solid #284870;border-radius:10px 4px 10px 4px;color:#f8f8f8;display:grid;grid-template-columns:34px 1fr 58px;align-items:center;padding:1px 6px 2px 2px;text-shadow:1px 1px 0 #284870;font-size:11px;min-height:36px}
-.slot.sel{background:#f8a030;border-color:#a05010;text-shadow:1px 1px 0 #a05010}
-.slot img{width:34px;height:auto;image-rendering:pixelated}
-.slot .bar{color:#f8f8f8;margin:0}.slot small{font-size:9px;display:block}
 .flash{animation:fl .5s steps(2) infinite}
 @keyframes fl{50%{filter:brightness(0) invert(1)}}
+
+/* menu */
+.paper{position:absolute;inset:20px 0 0;background:#f4e6c8;background-image:radial-gradient(#e8d4ac 1px,transparent 1px);background-size:8px 8px}
+.tiles{position:absolute;left:6px;right:6px;top:26px;display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.tile{height:42px;background:#fcfcf4;border:2px solid #b89c78;border-radius:8px;display:flex;align-items:center;gap:4px;padding:0 6px 0 2px;font-weight:700;font-size:13px;position:relative}
+.tile img{width:30px;height:30px}
+.tile.sel{background:#f8b850;border-color:#a05a18;box-shadow:0 0 0 2px #fff inset}
+.tile .badge{position:absolute;right:5px;top:4px;min-width:16px;height:16px;border-radius:8px;background:#e84838;color:#fff;font-size:11px;text-align:center;line-height:16px;padding:0 3px}
+
+/* lists */
+.tabs{position:absolute;left:4px;right:4px;top:24px;display:flex;gap:3px}
+.tabs span{flex:1;text-align:center;font-weight:700;font-size:12px;padding:3px 0;border-radius:6px 6px 0 0;background:#d8c4a0;color:#6a5a48}
+.tabs span.on{background:#fcfcf4;color:#383838}
+.week{position:absolute;left:4px;right:4px;top:24px;display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+.week span{text-align:center;background:#fcfcf4;border-radius:5px;padding:2px 0 3px;font-size:10px;font-weight:700;color:#8a7a6a;line-height:1.15}
+.week span b{display:block;font-size:14px;color:#383838}
+.week span.today b{color:#e84838}
+.week span.on{background:#f8b850;color:#5a3a10}
+.week span i{display:block;height:4px;margin:2px auto 0;width:4px;border-radius:2px;background:#e84838}
+.week span i.none{background:transparent}
+.rows{position:absolute;left:4px;right:4px;background:#fcfcf4;border-radius:0 0 8px 8px;overflow:hidden}
+.row{display:grid;align-items:center;gap:6px;min-height:31px;padding:2px 6px;border-bottom:1px solid #eadcc0;position:relative}
+.row.sel{background:#fde2a8;box-shadow:inset 4px 0 0 #e88a20}
+.row .t{font-weight:700;color:#d04830;font-size:12px}
+.row small{display:block;color:#8a7a6a;font-size:11px;line-height:1.15}
+.row img{width:30px;height:auto;justify-self:end;margin:-4px -4px -4px 0}
+.row.done .n{text-decoration:line-through;color:#a09080}
+.box{width:14px;height:14px;border:2px solid #584840;border-radius:3px;position:relative;background:#fff}
+.row.done .box::after{content:"";position:absolute;left:3px;top:-1px;width:4px;height:8px;border:solid #3a9a48;border-width:0 3px 3px 0;transform:rotate(40deg)}
+.tag{font-size:10px;font-weight:700;padding:1px 4px;border-radius:4px;background:#e8dcc4;color:#6a5a48;justify-self:end}
+.tag.hot{background:#e84838;color:#fff}.tag.ok{background:#58b868;color:#fff}
+.sum{position:absolute;left:4px;right:4px;top:24px;background:#2f5a46;border:4px solid #9a6534;border-radius:4px;color:#f4f0dc;padding:5px 8px;font-size:12px}
+.sum .big{font-size:18px;font-weight:700;color:#f8d878}
+.party{position:absolute;inset:24px 4px 4px;display:grid;gap:3px;align-content:start}
+.slot{background:#68b0e8;border:2px solid #285880;border-radius:12px 4px 12px 4px;color:#fff;display:grid;grid-template-columns:40px 1fr 62px;align-items:center;padding:1px 7px 2px 0;text-shadow:1px 1px 0 #285880;font-size:13px;font-weight:700;min-height:38px}
+.slot.sel{background:#f8a838;border-color:#a05010;text-shadow:1px 1px 0 #a05010}
+.slot img{width:40px;height:30px;object-fit:contain}
+.slot small{font-size:11px;display:block;font-weight:500}
+.hp{height:7px;background:#305040;border:1px solid #284030;border-radius:3px;position:relative;overflow:hidden}
+.hp i{position:absolute;inset:0 auto 0 0;background:#58d080}.hp i.y{background:#f8d038}.hp i.r{background:#f86038}.hp i.x{background:#58b8f8}
 @media(prefers-reduced-motion:reduce){.tbox .more,.wave i,.flash{animation:none}}
 
 /* controls */
 .ctrl{width:min(100%,520px);display:grid;gap:14px}
-.ctrl .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.ctrl .lab{font-family:"Pixelify Sans";font-size:15px;color:var(--muted);margin-right:4px}
+.ctrl .row2{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ctrl .lab{font-family:"Pixelify Sans";font-size:15px;color:var(--muted);margin-right:4px;width:52px}
 .chip{font:16px "Atkinson Hyperlegible";padding:8px 14px;min-height:44px;border-radius:22px;border:2px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
 .chip:hover{border-color:var(--amber)}.chip:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
-.chip.say{border-color:#40a8f8}
-.log{font-size:15px;color:var(--muted);min-height:1.5em;text-align:center}
-
+.chip.say{border-color:#4a7a9a}
+.chip b{font-family:"Pixelify Sans";color:var(--amber);margin-right:6px}
+.log{font-family:"Pixelify Sans";font-size:18px;color:var(--amber);min-height:1.5em}
 /* page parts */
 .keys{display:grid;gap:0;margin-top:18px}
 .keys div{display:grid;grid-template-columns:130px 1fr;gap:14px;padding:12px 0;border-bottom:2px solid var(--line);align-items:baseline}
@@ -116,27 +161,28 @@ ul.open{padding-left:20px;margin:0}ul.open li{margin-bottom:8px}
 </head>
 <body>
 <!--
-THESIS: R2 in your pocket is a Pokéwalker: one screen, one button, your partner Pokémon on a battle field, and every question asked like a battle prompt. Refuses the shrunk-down dashboard.
-OWN-WORLD: Gen 4/5 DS battle grammar on a 240x280 LCD: grass field with platforms, white rounded text boxes with red ▼, HP-style bars for bond and progress, 2x2 command menu; real Gen 5 animated sprites; warm cocoa page around it.
-STORY: the owner sees who is working, answers yes or no, or holds the button and talks.
-FIRST VIEWPORT: title, then the device shell centred with the live screen, the button, and voice chips under it.
+THESIS: R2 in your pocket is a little room you peek into: your partner Pokémon stands by a chalkboard and presents what matters, and a Pokémon-style menu takes you anywhere with one button. Refuses battle screens and shrunk dashboards.
+OWN-WORLD: Gen 4/5 DS indoor-scene grammar on a 240x280 LCD: warm wallpaper and plank floor, window, easel chalkboard, white rounded text box with red ▼, item-sprite menu tiles, Bag-pocket tabs, party slots with HP-style bars; real Gen 5 animated sprites at integer scale.
+STORY: glance for the update, press for the menu, open a screen, answer yes or no, or hold and talk.
+FIRST VIEWPORT: title, device with the room scene, controls beside it.
 FORM: brief-pinned Pokémon handheld (owner). Code-led.
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, and DESIGN.md
 -->
-<header class="band" style="padding-bottom:24px">
-  <div class="wrap">
-    <h1>R2 in your pocket: one screen, one button, your party</h1>
-    <p class="muted">R2 is built for the PiSugar Whisplay first: a 1.69" 240×280 screen, two mics, a speaker, an RGB light and a single button. Press, double-press or hold the red button below, or tap a phrase to "say" it. Sample data.</p>
+<header class="band" style="padding-bottom:28px">
+  <div class="wrap" style="max-width:1100px">
+    <h1>R2 in your pocket</h1>
+    <p class="muted" style="max-width:62ch">Your partner lives in a little room on the Whisplay's 1.69" screen and presents your updates on a chalkboard. One button gets you everywhere: press to move, double-press to open or say yes, triple-press to go back, hold to talk. Try it with the red button or the controls. Sample data.</p>
     <div class="hero">
       <div class="shell">
         <span class="led" id="led"></span>
         <div class="bezel"><div class="screen" id="scr"><div class="lcd" id="lcd"></div></div></div>
-        <div class="below"><span class="grill"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><button class="btn" id="btn" aria-label="R2 button: press for next, double-press for yes, hold to talk"></button><span class="brand">R2</span></div>
+        <div class="below"><span class="grill"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><button class="btn" id="btn" aria-label="R2 button: press to move, double-press to open, triple-press to go back, hold to talk"></button><span class="brand">R2</span></div>
       </div>
       <div class="ctrl">
-        <div class="log" id="log" aria-live="polite">Press once to see what needs you.</div>
-        <div class="row" style="justify-content:center"><span class="lab">Button</span><button class="chip" data-b="click">Press</button><button class="chip" data-b="double">Double-press</button><button class="chip" data-b="hold">Hold and talk</button></div>
-        <div class="row" style="justify-content:center"><span class="lab">Say</span><button class="chip say" data-s="yes">"yes"</button><button class="chip say" data-s="no">"no"</button><button class="chip say" data-s="brief">"brief me"</button><button class="chip say" data-s="party">"party"</button><button class="chip say" data-s="work">"what's happening?"</button><button class="chip say" data-s="evolve">bond milestone</button><button class="chip say" data-s="trade">auto trade fills</button></div>
+        <div class="log" id="log" aria-live="polite">Riolu has an update. Press for the menu.</div>
+        <div class="row2"><span class="lab">Button</span><button class="chip" data-b="1"><b>●</b>Move</button><button class="chip" data-b="2"><b>●●</b>Open / yes</button><button class="chip" data-b="3"><b>●●●</b>Back</button><button class="chip" data-b="hold"><b>▬</b>Hold: talk</button></div>
+        <div class="row2"><span class="lab">Say</span><button class="chip say" data-s="brief">"brief me"</button><button class="chip say" data-s="cal">"what's on today?"</button><button class="chip say" data-s="todo">"my to-dos"</button><button class="chip say" data-s="yes">"yes"</button><button class="chip say" data-s="no">"no"</button><button class="chip say" data-s="freeze">"stop trading"</button></div>
+        <div class="row2"><span class="lab">Events</span><button class="chip say" data-s="trade">auto trade fills</button><button class="chip say" data-s="evolve">bond milestone</button><button class="chip say" data-s="work">Gastly working</button></div>
       </div>
     </div>
   </div>
@@ -148,15 +194,15 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
 <section class="band" id="button">
   <div class="wrap">
     <h2>One button and your voice do everything</h2>
-    <p>The Whisplay has a single button, so R2 leans on talking. Anything risky still needs a clear yes.</p>
+    <p>The Whisplay has a single button, so every screen works the same way, and voice jumps straight to any screen. Anything risky still needs a clear yes.</p>
     <div class="keys">
-      <div><b>Press</b><span>Next: the next thing that needs you, or move the cursor in a question.</span></div>
-      <div><b>Double-press</b><span>Choose: confirms the option the cursor is on. Purchases and trades over your limit also accept "yes" by voice.</span></div>
-      <div><b>Hold</b><span>Talk. Say anything: "brief me", "reorder the ear tips", "no", "book two tickets Friday under $60".</span></div>
-      <div><b>Press × 3</b><span>Pause all agents. Say "resume" or press three times again.</span></div>
+      <div><b>● Press</b><span>Move: from the room to the menu, then down any list. At the end of a list it turns the page (next day, next Bag pocket).</span></div>
+      <div><b>●● Double</b><span>Open or yes: opens the screen or item under the cursor, checks off a to-do, confirms the answer in a question. From the room it starts the brief.</span></div>
+      <div><b>●●● Triple</b><span>Back: one screen up; from the menu, back to the room.</span></div>
+      <div><b>▬ Hold</b><span>Talk. Say anything: "brief me", "what's on today?", "reorder the ear tips", "stop trading". Say "stop" to pause every agent.</span></div>
     </div>
     <h3 style="margin-top:26px">The light tells you without looking</h3>
-    <div class="leds"><span><i style="background:#f2a541"></i>working</span><span><i style="background:#ff5a3a"></i>needs you</span><span><i style="background:#40a8f8"></i>listening</span><span><i style="background:#58d080"></i>done</span><span><i style="background:#c070f0"></i>evolving</span></div>
+    <div class="leds"><span><i style="background:#f2a541"></i>working</span><span><i style="background:#ff5a3a"></i>needs you</span><span><i style="background:#40a8f8"></i>listening</span><span><i style="background:#58d080"></i>done</span><span><i style="background:#40a8f8"></i>trading frozen</span><span><i style="background:#c070f0"></i>evolving</span></div>
   </div>
 </section>
 
@@ -187,9 +233,9 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
 <section class="band alt" id="trading">
   <div class="wrap">
     <h2>Trading: auto up to $500, inside your rules</h2>
-    <p>R2 trades through Robinhood's official trading MCP, which only trades inside a separate Agentic account you fund, so that balance is the hardest cap. Every order is previewed first. Orders up to $500 that pass every rule go through on their own and the screen tells you; anything else asks. Rules live in the guardrails Claude can read but not change.</p>
+    <p>Drop a strategy into R2: a folder with your plan in plain words and the times it should run. At those times Claude reads it, checks your positions and quotes through Robinhood's official trading MCP, decides, and journals why. It only trades inside the separate Agentic account you fund. A guard on the Pi checks every order first: reviewed limit orders on stocks up to $500 (and $1,500 a day) in market hours go through on their own; anything else asks you.</p>
     <div class="grid2" id="limits"></div>
-    <div class="note"><b>Your rules go here.</b> Send me your trading rules and they become the list above, enforced on the Pi before any order reaches Robinhood. Until then R2 asks for every order.</div>
+    <div class="note"><b>Your rules go here.</b> Rules that can be checked by code (symbols, sizes, order types, day trades) become guard settings Claude can't change. Rules in plain words go to Claude with every strategy run. Robinhood's own in-app approval has to be off for the Agentic account for auto orders to go through.</div>
   </div>
 </section>
 
@@ -225,78 +271,112 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
 <script>
 {
 const S="sprites/";
-const mons={riolu:["Riolu",14,"447.gif","back-447.gif",86],gastly:["Gastly",11,"92.gif","back-92.gif",72],haunter:["Haunter",16,"93.gif","back-93.gif",58],charcadet:["Charcadet",12,"sd-charcadet.gif","sd-charcadet.gif",80],chimchar:["Chimchar",9,"390.gif","back-390.gif",58],eevee:["Eevee",6,"133.gif","back-133.gif",30]};
+const M={riolu:{n:"Riolu",f:"447.gif",h:100,ic:"icon-447.png"},gastly:{n:"Gastly",f:"92.gif",h:75,ic:"icon-92.png"},haunter:{n:"Haunter",f:"93.gif",h:69},charcadet:{n:"Charcadet",f:"sd-charcadet.gif",h:110,ic:"sd-charcadet.gif"},chimchar:{n:"Chimchar",f:"390.gif",h:112,ic:"icon-390.png"},eevee:{n:"Eevee",f:"133.gif",h:94,ic:"icon-133.png"}};
 const needs=[
- {who:"gastly",kind:"buy",ask:"Gastly wants to buy Comply tips (M) for $24.99.",info:["Amazon · same as Mar 3","pays with ⟦CARD_1⟧","arrives Friday"],yes:"Order placed! Arrives Friday."},
- {who:"riolu",kind:"trade",ask:"Riolu wants to buy 4 VOO at $541.20.",info:["$2,165, over your $500 auto limit","on your allowlist","Agentic account cash $3,210"],yes:"Order sent to Robinhood."},
- {who:"riolu",kind:"send",ask:"Send Maya: \"Fri at 7 works!\"?",info:["iMessage via your Mac","you're free Fri after 5","draft by Riolu"],yes:"Sent to Maya."}
+ {who:"gastly",title:"BUY",big:"Comply tips (M)",rows:[["$","24.99"],["WHERE","Amazon"],["WHEN","arrives Fri"]],info:[["SAME","as Mar 3 order"],["PAY","⟦CARD_1⟧"],["WHY","you asked Mon"]],ask:"Gastly wants to buy this.",yes:"Order placed! Arrives Friday."},
+ {who:"riolu",title:"TRADE",big:"Buy 4 VOO",rows:[["AT","$541.20"],["COST","$2,165"],["WHY","Core ETF"]],info:[["OVER","$500 auto limit"],["LIST","on allowlist"],["CASH","$3,210 left"]],ask:"Over your limit. Riolu needs a yes.",yes:"Sent to Robinhood."},
+ {who:"riolu",title:"SEND",big:"To Maya",rows:[["MSG","\"Fri at 7 works!\""],["VIA","iMessage"]],info:[["FREE","Fri after 5"],["DRAFT","by Riolu"]],ask:"Send Maya this reply?",yes:"Sent to Maya."}
 ];
+const days=[["MON",28,[["10:00","Gym","done"]]],["TUE",29,[["13:00","APMA lecture","Barus 166"]]],["WED",30,[["9:00","ECON 1720","Salomon 101 · leave 8:42"],["12:30","Lunch with Dev","Jo's"],["15:00","AirPods case","arrives · Chimchar tracking"],["19:00","Climbing gym","booked by Gastly"]]],["THU",31,[["11:59p","APMA PS 9 due","Canvas"],["14:00","Office hours","Barus 166"]]],["FRI",1,[["19:00","Dinner with Maya","reply waiting in NEEDS"]]],["SAT",2,[["all day","Dev's birthday","gift idea saved"]]],["SUN",3,[]]];
+const pockets=[["TODAY",[["Reply to Maya",0,"riolu"],["Pick up prescription",0,null],["Pay Con Ed $64.20",0,"chimchar"]]],["SCHOOL",[["APMA PS 9 · Thu",0,null],["ECON reading ch. 7",1,null],["Email TA about regrade",0,"riolu"]]],["ERRANDS",[["Return Zara jacket",0,"gastly"],["Reorder ear tips",0,"gastly"],["Gym sign-up",1,"gastly"]]]];
+const mail=[["Maya","dinner Fri?","DRAFT","riolu","Riolu drafted \"Fri at 7 works!\" It's waiting in NEEDS."],["Prof. Hogan","PS 9 clarification","READ",null,"Q3 only needs part (a). Added to your to-do note."],["Amazon","order shipped","AUTO","chimchar","AirPods case arrives today by 3 PM."],["Alumni (12)","3 replies","NEW","riolu","3 of 12 replied. Two offered a call next week."],["Con Ed","bill ready","TO-DO","chimchar","$64.20 due Jan 8. Added to TODAY."]];
+const party=[["riolu","Lv14",80,"","OPERATOR","Runs everything. 1 more week of clean days to evolve."],["gastly","Lv11",62,"y","BROWSER","61 clean runs. Evolves at 100."],["charcadet","Lv12",100,"","GUARD","Kept 214 secrets off the cloud."],["chimchar","Lv9",58,"","SCHEDULER","Runs the clock, brief and follow-ups."],["eevee","Lv6",30,"r","LOCAL","Offline helper. Evolves by what you use it for."]];
+const menu=[["need","NEEDS","vs-seeker"],["cal","TODAY","town-map"],["todo","TO-DO","journal"],["brief","BRIEF","point-card"],["mail","MAIL","grass-mail"],["money","MONEY","amulet-coin"],["party","PARTY","poke-ball"],["work","WORK","dowsing-machine"]];
 const lcd=document.getElementById("lcd"),scr=document.getElementById("scr"),led=document.getElementById("led"),log=document.getElementById("log");
-let st="home",ni=0,cur=0,prev="home",msg="";
-const opts=["YES","NO","INFO","LATER"];
+let st="home",cur=0,ni=0,sd=2,pk=0,slide=0,info=false,pop="",frozen=false,prev="home",sel=0;
+const left=()=>needs.length-ni,open=()=>pockets.reduce((a,p)=>a+p[1].filter(x=>!x[1]).length,0);
+const desc={need:()=>left()?`${left()} things wait for a yes or no.`:"Nothing waiting.",cal:()=>"4 events. Next: ECON 1720 at 9:00.",todo:()=>`${open()} open. APMA PS 9 due Thursday.`,brief:()=>"Riolu presents your day.",mail:()=>"5 new. 1 reply drafted.",money:()=>frozen?"Trading is frozen.":"Core ETF running · +0.8% today.",party:()=>"5 agents and an egg.",work:()=>"Gastly is at a checkout."};
+const badge={need:left,todo:open,mail:()=>5};
+const slides=[["GOOD MORNING",[["WED","Dec 30"],["SKY","38°F, clear"],["!",()=>`${left()} need you`]],"Good morning! Here's your Wednesday."],["NEEDS YOU",needs.map(n=>[n.title,n.big]),"These wait for a yes. They're in NEEDS."],["TODAY",days[2][2].slice(0,3).map(e=>[e[0],e[1]]),"Leave by 8:42 for ECON."],["DUE SOON",[["THU","APMA PS 9"],["JAN 8","Con Ed $64.20"]],"PS 9 is due tomorrow night."],["MONEY",[["+0.8%","portfolio"],["VTI","bought 1, auto"]],"Core ETF bought one VTI. All rules passed."],["PEOPLE",[["SAT","Dev's birthday"],["FRI","Maya, dinner?"]],"Dev's birthday is Saturday. I saved a gift idea."]];
 const L=c=>{led.className="led"+(c?" on":"");led.style.setProperty("--lc",c||"#555");led.style.background=c||"#555"};
-const top='<div class="top"><span>7:42</span><span>Home Wi-Fi · 82%</span></div>';
-const box=(t,m=1,cls="")=>`<div class="tbox ${cls}">${t}${m?'<span class="more"></span>':""}</div>`;
-const field=(n="")=>`<div class="bg ${n}"></div>`;
-const bar=(lab,pct,c="")=>`<div class="bar">${lab}<span><i class="${c}" style="width:${pct}%"></i></span></div>`;
-const front=(k,x,base,h)=>`<div class="plat" style="left:${x-46}px;bottom:${base-12}px;width:92px;height:22px"></div><img class="mon" src="${S+mons[k][2]}" style="left:${x}px;bottom:${base}px;height:${h}px" alt="">`;
-const back=(k,x,base,h)=>`<div class="plat" style="left:${x-52}px;bottom:${base-12}px;width:104px;height:24px"></div><img class="mon" src="${S+mons[k][3]}" style="left:${x}px;bottom:${base}px;height:${h}px" alt="">`;
-const hp=(k,x,y,lab,pct,c)=>`<div class="hpbox" style="left:${x}px;top:${y}px"><b><span>${mons[k][0].toUpperCase()}</span><span>Lv${mons[k][1]}</span></b>${bar(lab,pct,c)}</div>`;
+const v=x=>typeof x==="function"?x():x;
+const top=(t,r="7:42")=>`<div class="top"><span>${t}</span><span>${r}</span></div>`;
+const room=(dim)=>`<div class="room${dim?" dim":""}"><div class="win"></div><div class="plant"></div></div>`;
+const pal=(k,x=60,b=84)=>`<div class="shadow" style="left:${x-32}px;bottom:${b-6}px"></div><img class="mon" src="${S+M[k].f}" style="left:${x}px;bottom:${b}px;height:${M[k].h}px" alt="${M[k].n}">`;
+const board=(t,body,r="")=>`<div class="board" style="left:108px;top:30px;width:128px;min-height:112px"><div class="bt"><span>${t}</span><span>${r}</span></div>${body}</div>`;
+const br=rows=>rows.map(([a,b])=>`<div class="br"><b>${a}</b><span>${v(b)}</span></div>`).join("");
+const box=(t,sm="",more=1,cls="")=>`<div class="tbox ${cls}">${t}${sm?`<small>${sm}</small>`:""}${more?'<span class="more"></span>':""}</div>`;
+const hp=(p,c="")=>`<div class="hp"><i class="${c}" style="width:${p}%"></i></div>`;
+const cbar=(l,p)=>`<div class="cbar">${l}<span><i style="width:${p}%"></i></span></div>`;
 function draw(){
- let h=top;
- if(st==="home"){h+=field()+back("riolu",70,72,96)+hp("riolu",112,92,"BOND",80)+box(ni<needs.length?`Riolu is on watch.<br>${needs.length-ni} things need you. Press to see.`:"Riolu is on watch.<br>All quiet. Hold to talk.");L(ni<needs.length?"#ff5a3a":"")}
- else if(st==="need"){const n=needs[ni];h+=field()+front(n.who,176,150,70)+hp(n.who,6,26,"BOND",n.who==="gastly"?62:80,n.who==="gastly"?"y":"")+back("riolu",56,74,80)+box(n.ask,0,"withmenu")+`<div class="menu">${opts.map((o,i)=>`<span class="${i===cur?"on":""}">${o}</span>`).join("")}</div>`;L("#ff5a3a")}
- else if(st==="info"){const n=needs[ni];h+=field("dex")+`<div class="dexp"><div class="h"><span>${n.kind.toUpperCase()}</span><span>${ni+1}/${needs.length}</span></div>${n.info.map((x,i)=>`<div class="l"><b>${["WHAT","HOW","NOTE"][i]}</b><span>${x}</span></div>`).join("")}<p style="margin:8px 0 0">Press to go back.</p></div>`;L("#ff5a3a")}
- else if(st==="say"){h+=field()+back("riolu",70,72,96)+hp("riolu",112,92,"BOND",82)+box(msg);L("#58d080")}
- else if(st==="work"){h+=field()+front("gastly",176,150,70)+hp("gastly",6,26,"STEP",66,"x")+back("riolu",56,74,80)+box("Gastly is at checkout…<br>Step 4 of 6 · 0:42");L("#f2a541")}
- else if(st==="talk"){h+=field()+back("riolu",70,72,96)+box('Riolu is listening…<div class="wave"><i></i><i></i><i></i><i></i><i></i></div>',0);L("#40a8f8")}
- else if(st==="brief"){h+=field("dex")+`<div class="dexp"><div class="h"><span>BRIEF · WED</span><span>7:30</span></div>${[["NEED",`${needs.length-ni} waiting`],["9:00","ECON 1720 · leave 8:42"],["THU","APMA PS 9 due"],["$","+0.8% · VTI filled"],["3 PM","AirPods case arrives"],["SAT","Dev's birthday"]].map(([a,b])=>`<div class="l"><b>${a}</b><span>${b}</span></div>`).join("")}</div>`;L("")}
- else if(st==="party"){const ps=[["447","riolu","Lv14",80,"","WORK"],["92","gastly","Lv11",62,"y","WORK"],["sd5-charcadet","charcadet","Lv12",100,"","GUARD"],["390","chimchar","Lv9",58,"","IDLE"],["133","eevee","Lv6",30,"r","ZZZ"]];
-  h+=`<div class="bg" style="background:#305878"></div><div class="party">${ps.map(([ic,k,lv,b,c,s],i)=>`<div class="slot ${i===0?"sel":""}"><img src="${S}${ic.startsWith("sd5")?ic+".png":"icon-"+ic+".png"}" alt=""><div>${mons[k][0]}<small>${lv} · ${s}</small></div>${bar("",b,c)}</div>`).join("")}<div class="slot"><img src="${S}egg-sd.png" alt="" style="width:26px;margin-left:4px"><div>Egg<small>mail · 2 of 7 days</small></div>${bar("",30,"x")}</div></div>`;L("")}
- else if(st==="evolve"){h+=field("night")+`<img class="mon flash" src="${S}92.gif" style="left:120px;bottom:120px;height:90px" alt="">`+box("What? GASTLY is evolving!<br>61 clean runs in a row.");L("#c070f0")}
- else if(st==="evolved"){h+=field("night")+`<img class="mon" src="${S}93.gif" style="left:120px;bottom:116px;height:96px" alt="">`+box("GASTLY evolved into HAUNTER!<br>Allow small buys without asking?");L("#58d080")}
- else if(st==="trade"){h+=field()+back("riolu",70,72,96)+hp("riolu",112,92,"BOND",84)+box("Riolu bought 1 VTI at $289.04.<br>Under $500, all rules passed.");L("#58d080")}
+ let h="";
+ if(st==="home"){h=top("R2","7:42")+room()+pal("riolu")+board("UPDATE",br([["!",`${left()} need you`],["9:00","ECON 1720"],["THU","PS 9 due"]]))+box(pop||"Riolu has an update for you.",pop?"":"● menu   ●● brief me");L(left()?"#ff5a3a":"")}
+ else if(st==="menu"){h=top("MENU")+`<div class="paper"></div><div class="tiles">${menu.map(([k,l,i],j)=>{const b=badge[k]&&badge[k]();return`<div class="tile${j===cur?" sel":""}"><img src="${S}item-${i}.png" alt="">${l}${b?`<span class="badge">${b}</span>`:""}</div>`}).join("")}</div>`+box(desc[menu[cur][0]](),"",0);L(left()?"#ff5a3a":"")}
+ else if(st==="need"){if(!left()){h=top("NEEDS")+room()+pal("riolu")+board("ALL CLEAR",`<div class="big">Nothing waiting.</div>`)+box("You're all caught up!","●●● back");L("#58d080")}else{const n=needs[ni];h=top("NEEDS",`${ni+1}/${needs.length}`)+room()+pal(n.who)+board(info?"DETAILS":n.title,`<div class="big">${n.big}</div>`+br(info?n.info:n.rows))+box(pop||n.ask,"",0,"withmenu")+`<div class="menu4">${["YES","NO","INFO","LATER"].map((o,i)=>`<span class="${i===cur?"on":""}">${o}</span>`).join("")}</div>`;L("#ff5a3a")}}
+ else if(st==="cal"){const d=days[sd],ev=d[2];h=top(`${d[0]} DEC ${d[1]}`.replace(/DEC ([1-3])$/,"JAN $1"),"TODAY")+`<div class="paper"></div><div class="week">${days.map((x,i)=>`<span class="${i===sd?"on":""} ${i===2?"today":""}">${x[0][0]}<b>${x[1]}</b><i class="${x[2].length?"":"none"}"></i></span>`).join("")}</div><div class="rows" style="top:70px;border-radius:8px">${ev.length?ev.map((e,i)=>`<div class="row${i===cur?" sel":""}" style="grid-template-columns:44px 1fr"><span class="t">${e[0]}</span><span>${e[1]}<small>${e[2]}</small></span></div>`).join(""):`<div class="row" style="grid-template-columns:1fr"><span>Nothing planned.<small>● next day</small></span></div>`}</div>`+(pop?box(pop,"●●● close",0):"");L("")}
+ else if(st==="todo"){const p=pockets[pk];h=top("TO-DO",`${open()} open`)+`<div class="paper"></div><div class="tabs">${pockets.map((x,i)=>`<span class="${i===pk?"on":""}">${x[0]}</span>`).join("")}</div><div class="rows" style="top:46px">${p[1].map((t,i)=>`<div class="row${i===cur?" sel":""}${t[1]?" done":""}" style="grid-template-columns:16px 1fr 34px"><span class="box"></span><span class="n">${t[0]}${t[2]?`<small>${M[t[2]].n} is on it</small>`:"<small>you</small>"}</span>${t[2]?`<img src="${S+M[t[2]].ic}" alt="">`:"<span></span>"}</div>`).join("")}</div>`+box(pop||"●● check off   ● next","",0);L("")}
+ else if(st==="mail"){h=top("MAIL","5 new")+`<div class="paper"></div><div class="rows" style="top:24px;border-radius:8px">${mail.map((m,i)=>`<div class="row${i===cur?" sel":""}" style="grid-template-columns:1fr auto"><span><b>${m[0]}</b><small>${m[1]}</small></span><span class="tag ${m[2]==="DRAFT"?"hot":m[2]==="AUTO"?"ok":""}">${m[2]}</span></div>`).join("")}</div>`+box(pop||"●● open   ● next","",0);L("")}
+ else if(st==="money"){const rows=[["Core ETF",frozen?"paused":"running · next 15:30"],["Bought 1 VTI","$289.04 · auto · 10:02"],["Your rules","$500 auto · more coming"],[frozen?"RESUME TRADING":"FREEZE TRADING",frozen?"double-press to resume":"double-press to stop all orders"]];
+  h=top("MONEY",frozen?"FROZEN":"+0.8%")+`<div class="paper"></div><div class="sum"><div>AGENTIC ACCOUNT</div><div class="big">$3,210.44</div>${cbar("AUTO TODAY $289 / $1,500",19)}</div><div class="rows" style="top:100px;border-radius:8px">${rows.map((r,i)=>`<div class="row${i===cur?" sel":""}" style="grid-template-columns:1fr"><span><b style="${i===3?"color:#d04830":""}">${r[0]}</b><small>${r[1]}</small></span></div>`).join("")}</div>`+(pop?box(pop,"",0):"");L(frozen?"#40a8f8":"")}
+ else if(st==="party"){h=top("PARTY")+`<div class="paper" style="background:#3a6890"></div><div class="party">${party.map(([k,lv,b,c,job],i)=>`<div class="slot${i===cur?" sel":""}"><img src="${S+M[k].ic}" alt=""><div>${M[k].n}<small>${lv} · ${job}</small></div>${hp(b,c)}</div>`).join("")}<div class="slot${cur===5?" sel":""}"><img src="${S}egg.png" alt=""><div>Egg<small>hatches in 5 days</small></div>${hp(30,"x")}</div></div>`;L("")}
+ else if(st==="mon"){const p=party[sel];h=top(M[p[0]].n.toUpperCase(),p[1])+room()+pal(p[0])+board(p[4],`<div class="br"><b>BOND</b><span>${p[2]}/100</span></div>${cbar("",p[2])}<p style="margin:6px 0 0">${p[5]}</p>`)+box(`${M[p[0]].n} looks happy to see you.`,"●●● back");L("")}
+ else if(st==="egg"){h=top("EGG")+room()+`<img class="mon" src="${S}egg-sd.png" style="left:60px;bottom:70px;height:96px" alt="Egg">`+board("NEW AGENT",`<div class="big">Mail sorter</div>${br([["HATCH","in 5 days"],["FROM","you set up mail rules"]])}`)+box("It moves now and then!","●●● back");L("")}
+ else if(st==="brief"){const s=slides[slide];h=top("BRIEF",`${slide+1}/${slides.length}`)+room()+pal("riolu")+board(s[0],br(s[1]))+box(s[2]);L("")}
+ else if(st==="work"){h=top("WORK","live")+room()+pal("gastly",60,90)+board("CHECKOUT",br([["SITE","amazon.com"],["STEP","4 of 6"],["TIME","0:42"]])+cbar("",66))+box("Gastly is filling in the checkout.","Your phone has the live view.");L("#f2a541")}
+ else if(st==="talk"){h=top("LISTENING")+room()+pal("riolu")+board("",`<div class="wave"><i></i><i></i><i></i><i></i><i></i></div>`)+box("Riolu is listening…","",0);L("#40a8f8")}
+ else if(st==="evolve"){h=top("")+room(1)+`<img class="mon flash" src="${S}92.gif" style="left:120px;bottom:100px;height:75px" alt="Gastly">`+box("What? GASTLY is evolving!","100 clean runs in a row.");L("#c070f0")}
+ else if(st==="evolved"){h=top("")+room()+`<div class="shadow" style="left:88px;bottom:94px"></div><img class="mon" src="${S}93.gif" style="left:120px;bottom:100px;height:69px" alt="Haunter">`+box("GASTLY evolved into HAUNTER!","●● let it buy under $25 without asking   ●●● keep asking");L("#58d080")}
+ else if(st==="trade"){h=top("MONEY","filled")+room()+pal("riolu")+board("BOUGHT",`<div class="big">1 VTI</div>${br([["AT","$289.04"],["RULES","all passed"]])}${cbar("AUTO $289/$1,500",19)}`)+box("Core ETF bought 1 VTI.","Under $500, so it didn't need you.");L("#58d080")}
  lcd.innerHTML=h;
 }
-function next(){
- if(st==="home"){if(ni<needs.length){st="need";cur=0}else st="brief"}
- else if(st==="need"){cur=(cur+1)%4}
- else if(st==="info"){st="need"}
- else if(st==="brief"){st="party"}
+const flash=(t,ms=1500,then)=>{pop=t;draw();setTimeout(()=>{pop="";then&&then();draw()},ms)};
+const len={menu:8,cal:()=>days[sd][2].length,todo:()=>pockets[pk][1].length,mail:5,money:4,party:6};
+function move(){
+ if(st==="home"){st="menu";cur=0}
+ else if(st==="need"&&left()){cur=(cur+1)%4}
+ else if(st==="cal"){if(pop){pop=""}else if(cur+1<v(len.cal))cur++;else{sd=(sd+1)%7;cur=0}}
+ else if(st==="todo"){if(cur+1<v(len.todo))cur++;else{pk=(pk+1)%3;cur=0}}
+ else if(len[st]){cur=(cur+1)%v(len[st]);pop=""}
+ else if(st==="brief"){slide++;if(slide>=slides.length){st="home";slide=0}}
  else if(st==="evolve"){st="evolved"}
- else st="home";
+ else if(["trade","work"].includes(st)){st="home"}
  draw();
 }
-function choose(o){
- if(st==="need"){o=o||opts[cur];const n=needs[ni];
-  if(o==="INFO"){st="info";draw();return}
-  msg=o==="YES"?n.yes:o==="NO"?"Okay, cancelled.":"Okay, I'll ask again later.";
-  ni++;st="say";draw();setTimeout(()=>{if(st==="say"){st=ni<needs.length?"need":"home";cur=0;draw()}},1700);return}
- if(st==="evolved"){msg=o==="NO"?"Okay, Haunter keeps asking.":"Haunter can buy under $25 without asking.";st="say";draw();setTimeout(()=>{st="home";draw()},1900);return}
- st="home";draw();
+function openIt(){
+ if(st==="home"){st="brief";slide=0}
+ else if(st==="menu"){st=menu[cur][0];cur=0;info=false;if(st==="cal")sd=2}
+ else if(st==="need"&&left()){const o=["YES","NO","INFO","LATER"][cur];answer(o);return}
+ else if(st==="cal"&&days[sd][2].length){const e=days[sd][2][cur];pop=`<b>${e[1]}</b> · ${e[0]}<br>${e[2]}`}
+ else if(st==="todo"){const t=pockets[pk][1][cur];t[1]=!t[1];flash(t[1]?`Checked off ${t[0]}!`:`${t[0]} is back on the list.`);return}
+ else if(st==="mail"){pop=mail[cur][4]}
+ else if(st==="money"){if(cur===3){frozen=!frozen;flash(frozen?"Trading frozen. No orders will go out.":"Trading resumed.");return}pop=["Core ETF buys VTI and VOO on dips under your rules.","Filled at 10:02. Under $500, all rules passed.","Send your rules and they go here, enforced on the Pi."][cur]}
+ else if(st==="party"){if(cur===5)st="egg";else{sel=cur;st="mon"}}
+ else if(st==="evolved"){st="home";flash("Haunter can buy under $25 without asking.",1900);return}
+ else if(st==="brief"){move();return}
+ draw();
 }
-const logs={click:"Press: next",double:"Double-press: choose",hold:"Hold: talking…"};
-function button(k){log.textContent=logs[k];
- if(k==="click")next();
- else if(k==="double")choose();
- else{prev=st;st="talk";draw();setTimeout(()=>{if(st==="talk"){st=prev==="talk"?"home":prev;draw()}},1800)}}
-function say(w){log.textContent=`You said "${w==="brief"?"brief me":w==="work"?"what's happening?":w}"`;
- if(w==="yes")choose(st==="need"||st==="evolved"?"YES":undefined);
- else if(w==="no")choose("NO");
- else{st={brief:"brief",party:"party",work:"work",evolve:"evolve",trade:"trade"}[w];if(w==="evolve")log.textContent="Gastly hit a bond milestone";if(w==="trade")log.textContent="An auto trade filled";draw()}}
-document.querySelectorAll("[data-b]").forEach(b=>b.addEventListener("click",()=>button(b.dataset.b)));
+function answer(o){const n=needs[ni];
+ if(o==="INFO"){info=!info;draw();return}
+ const t=o==="YES"?n.yes:o==="NO"?"Okay, cancelled.":"Okay, I'll ask later.";
+ ni++;cur=0;info=false;flash(t,1500)}
+function back(){pop="";info=false;
+ if(["menu","home","talk"].includes(st))st="home";
+ else if(st==="mon"||st==="egg"){cur=st==="egg"?5:sel;st="party"}
+ else if(["evolve","evolved","trade","work"].includes(st))st="home";
+ else{const k=st;st="menu";cur=Math.max(0,menu.findIndex(m=>m[0]===k))}
+ draw()}
+const names={1:"● Move",2:"●● Open",3:"●●● Back",hold:"▬ Talking…"};
+function press(n){log.textContent=names[n];
+ if(n===1)move();else if(n===2)openIt();else if(n===3)back();
+ else{prev=st;st="talk";draw();setTimeout(()=>{if(st==="talk"){st=prev;draw()}},1800)}}
+function say(w){
+ const said={brief:"brief me",cal:"what's on today?",todo:"my to-dos",yes:"yes",no:"no",freeze:"stop trading"};
+ log.textContent=said[w]?`You said "${said[w]}"`:{trade:"An auto trade filled",evolve:"Gastly hit a bond milestone",work:"Gastly started a checkout"}[w];
+ pop="";info=false;
+ if(w==="yes"||w==="no"){if(st==="need"&&left())answer(w.toUpperCase());else if(st==="evolved"){w==="yes"?openIt():back()}return}
+ if(w==="freeze"){st="money";cur=3;frozen=true;flash("Trading frozen. No orders will go out.");return}
+ st=w;cur=0;slide=0;if(w==="cal")sd=2;draw()}
+document.querySelectorAll("[data-b]").forEach(b=>b.addEventListener("click",()=>press(b.dataset.b==="hold"?"hold":+b.dataset.b)));
 document.querySelectorAll("[data-s]").forEach(b=>b.addEventListener("click",()=>say(b.dataset.s)));
-/* the physical button: press, double-press, hold */
-const btn=document.getElementById("btn");let t0=0,ht=null,ct=null,held=false;
-btn.addEventListener("pointerdown",e=>{e.preventDefault();btn.classList.add("down");t0=Date.now();held=false;ht=setTimeout(()=>{held=true;button("hold")},450)});
-const up=()=>{btn.classList.remove("down");clearTimeout(ht);if(held)return;if(ct){clearTimeout(ct);ct=null;button("double")}else ct=setTimeout(()=>{ct=null;button("click")},260)};
-btn.addEventListener("pointerup",up);btn.addEventListener("pointerleave",()=>{btn.classList.remove("down");clearTimeout(ht)});
-btn.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();button(e.shiftKey?"double":"click")}});
-/* scale the 240x280 LCD */
+/* the physical button: count presses, or hold */
+const btn=document.getElementById("btn");let ht=null,ct=null,held=false,n=0;
+btn.addEventListener("pointerdown",e=>{e.preventDefault();btn.classList.add("down");held=false;clearTimeout(ct);ht=setTimeout(()=>{held=true;n=0;press("hold")},500)});
+btn.addEventListener("pointerup",()=>{btn.classList.remove("down");clearTimeout(ht);if(held)return;n++;ct=setTimeout(()=>{press(Math.min(n,3));n=0},300)});
+btn.addEventListener("pointerleave",()=>{btn.classList.remove("down");clearTimeout(ht)});
+btn.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();press(e.altKey?3:e.shiftKey?2:1)}});
 const fit=()=>{lcd.style.transform=`scale(${scr.clientWidth/240})`};
-const ro=new ResizeObserver(fit);ro.observe(scr);fit();
+new ResizeObserver(fit).observe(scr);fit();
 draw();
-
 /* page lists */
 const flows=[
  ["Morning brief",[["7:25","Chimchar gathers mail, calendar, Canvas, money, packages",0],["7:30","Light goes red; the brief is one screen",0],["You","Press through what needs you, or say \"brief me\" to hear it",1]]],
@@ -308,7 +388,7 @@ const flows=[
  ["Stuck on a page",[["Gastly","Can't get past a step",0],["R2","Light goes red, phone gets the live view",0],["You","Finish that step on the phone, hand back",1]]]
 ];
 document.getElementById("flows-list").innerHTML=flows.map(([t,s])=>`<div><h3>${t}</h3><ol>${s.map(([a,b,y])=>`<li class="${y?"you":""}"><b>${a}</b><span>${b}</span></li>`).join("")}</ol></div>`).join("");
-document.getElementById("limits").innerHTML=[["$500","Auto limit per order; above it, R2 asks"],["Agentic acct","Only money you move in can be traded"],["Preview","Every order reviewed before it's placed"],["Your rules","Coming from you; enforced on the Pi"],["Freeze","Press three times or say \"stop trading\""],["Logged","Every proposal, preview and fill"]].map(([a,b])=>`<div><span class="v">${a}</span><span>${b}</span></div>`).join("");
+document.getElementById("limits").innerHTML=[["$500","Auto limit per order; above it, R2 asks"],["Agentic acct","Only money you move in can be traded"],["Preview","Every order reviewed before it's placed"],["Strategy","Your plan in plain words + run times"],["Your rules","Code-checked keys + plain-words rules"],["Freeze","Say \"stop trading\" or freeze in MONEY"],["Logged","Every proposal, preview and fill"]].map(([a,b])=>`<div><span class="v">${a}</span><span>${b}</span></div>`).join("");
 document.getElementById("codes-list").innerHTML=[["Watch","Gmail, SMS and iMessage while a task runs"],["Match","Each code to the site that asked"],["Fill","Typed in by the Pi"],["TOTP","Made from seeds in the vault"],["Ask","Your phone, when only you can tap"],["Forget","Deleted after use"]].map(([a,b])=>`<div><span class="v">${a}</span><span>${b}</span></div>`).join("");
 const cat=[["Mail and messages"],["Gmail","Read, draft, send (ask), schedule, outreach with daily caps","IMAP + Gmail API, personal-mode app"],["iMessage, SMS","Read, draft, send (ask), catch codes","Mac relay"],["WhatsApp, Signal, Telegram","Read, draft, send (ask); no bulk sends","Linked-device clients"],["Calendar and school"],["Google Calendar","Read, create, move, book","Calendar API"],["Canvas","Assignments and due dates","Calendar feed; API token if Brown approves"],["Money"],["Robinhood","Read all accounts; trade ≤ $500 inside your rules","Official trading MCP"],["Actual Budget","Spending, bills, subscriptions","Self-hosted API"],["Shopping, travel, events"],["Any website","Sign-ups, purchases, bookings, returns","R2's logged-in browser"],["Packages, trips","Tracking and itineraries from email","Parsed from mail"],["You"],["GitHub, Spotify, music tools, fleet","Code, playlists, Walkman sync, machine health","CLIs, APIs, your existing skills"]];
 document.getElementById("cat").innerHTML=cat.map(r=>r.length===1?`<tr class="g"><td colspan="3">${r[0]}</td></tr>`:`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join("");
