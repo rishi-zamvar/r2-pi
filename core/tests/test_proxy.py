@@ -112,3 +112,86 @@ async def test_vault_unreadable_blocks(aiohttp_client, monkeypatch):
     cli = await aiohttp_client(app)
     r = await cli.post("/v1/messages", data=body("hi"))
     assert r.status == 403 and await r.json() == {"error": "vault unavailable"}
+
+
+def msg(content, **extra):
+    return json.dumps({"messages": [{"role": "user", "content": content}], **extra}).encode()
+
+
+@pytest.fixture
+def secret(vault):
+    value = fake_key("sk-")
+    vault.add("api_key", value, "t")
+    return value
+
+
+async def test_text_document_source_scanned(rig, secret):
+    cli, seen, _, _ = rig
+    doc = {"type": "document", "source": {"type": "text", "media_type": "text/plain", "data": "key " + secret}}
+    assert (await cli.post("/v1/messages", data=msg([doc]))).status == 403 and not seen
+
+
+async def test_content_document_source_scanned(rig, secret):
+    cli, seen, _, _ = rig
+    doc = {"type": "document", "source": {"type": "content", "content": [{"type": "text", "text": secret}]}}
+    assert (await cli.post("/v1/messages", data=msg([doc]))).status == 403 and not seen
+
+
+async def test_fake_image_shape_scanned(rig, secret):
+    cli, seen, _, _ = rig
+    raw = msg("hi", metadata={"type": "image", "source": secret})
+    assert (await cli.post("/v1/messages", data=raw)).status == 403 and not seen
+
+
+async def test_dict_key_scanned(rig, secret):
+    cli, seen, _, _ = rig
+    use = {"type": "tool_use", "id": "x", "name": "n", "input": {secret: "1"}}
+    assert (await cli.post("/v1/messages", data=msg([use]))).status == 403 and not seen
+
+
+async def test_duplicate_key_scanned(rig, secret):
+    cli, seen, _, _ = rig
+    raw = ('{"messages":[{"role":"user","content":"%s"}],"messages":[{"role":"user","content":"hi"}]}' % secret).encode()
+    assert (await cli.post("/v1/messages", data=raw)).status == 403 and not seen
+
+
+async def test_query_and_header_scanned(rig, secret):
+    cli, seen, _, _ = rig
+    assert (await cli.post("/v1/messages?k=" + secret, data=msg("hi"))).status == 403
+    assert (await cli.post("/v1/messages", data=msg("hi"), headers={"X-Leak": secret})).status == 403
+    assert not seen
+
+
+async def test_authorization_header_not_scanned(rig, secret):
+    cli, seen, _, _ = rig
+    r = await cli.post("/v1/messages", data=msg("hi"), headers={"authorization": secret, "x-api-key": secret})
+    assert r.status == 200 and seen
+
+
+async def test_vault_decrypted_once_per_request(rig, vault, monkeypatch):
+    cli, seen, _, _ = rig
+    calls = []
+    real = Vault._load
+    monkeypatch.setattr(Vault, "_load", lambda self: calls.append(1) or real(self))
+    tools = [{"name": f"t{i}", "description": "d" * 20} for i in range(100)]
+    assert (await cli.post("/v1/messages", data=msg("hi", tools=tools))).status == 200
+    assert len(calls) <= 2
+
+
+async def test_upstream_timeout_not_total(rig, monkeypatch):
+    cli, _, _, _ = rig
+    got = {}
+    real = proxy.aiohttp.ClientSession
+    monkeypatch.setattr(proxy.aiohttp, "ClientSession", lambda **kw: got.update(kw) or real(**kw))
+    await cli.post("/v1/messages", data=msg("hi"))
+    assert got["timeout"].total is None and got["timeout"].sock_connect == 30
+
+
+async def test_hung_audit_does_not_delay_block(rig, secret, monkeypatch):
+    import time
+    cli, _, _, _ = rig
+    monkeypatch.setattr(proxy, "AUDIT_TIMEOUT", 0.2)
+    monkeypatch.setattr(proxy.client, "call", lambda op, **f: time.sleep(1))
+    t = time.monotonic()
+    assert (await cli.post("/v1/messages", data=msg(secret))).status == 403
+    assert time.monotonic() - t < 0.9

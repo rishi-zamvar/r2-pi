@@ -1,7 +1,9 @@
 """Egress proxy: forward Claude's requests to Anthropic unchanged, or refuse with 403 if a secret is in them."""
 import asyncio
+import hashlib
 import json
 from typing import Callable
+from urllib.parse import unquote
 
 import aiohttp
 from aiohttp import web
@@ -11,11 +13,28 @@ from .scrubber import contains_secret
 from .vault import Vault, VaultError
 
 _DROP_REQ = {"host", "content-length", "connection", "transfer-encoding"}
+_NOT_SCANNED = {"authorization", "x-api-key"}  # Claude Code's own credentials
+AUDIT_TIMEOUT = 2
 _DROP_RESP = {"content-length", "connection", "transfer-encoding"}
 
 
-def _strings(node, out: list[str]) -> None:
-    """Collect every decoded string; image/document data is skipped. Text blocks of one list are also joined."""
+class _Snapshot:
+    """The vault read once for one request, so a long history is not decrypted per string."""
+
+    def __init__(self, vault: Vault):
+        data = vault._load()
+        self._items = {n: e["value"] for n, e in data["entries"].items()}
+        self._allow = set(data["allow"])
+
+    def items(self) -> dict[str, str]:
+        return self._items
+
+    def allowed(self, value: str) -> bool:
+        return hashlib.sha256(value.encode()).hexdigest() in self._allow
+
+
+def _strings(node, out: list[str], parent_type=None) -> None:
+    """Collect every decoded string and key. Only base64 image/document data is skipped."""
     if isinstance(node, str):
         out.append(node)
     elif isinstance(node, list):
@@ -23,22 +42,39 @@ def _strings(node, out: list[str]) -> None:
         for x in node:
             _strings(x, out)
     elif isinstance(node, dict):
-        skip = node.get("type") in ("image", "document")
+        t = node.get("type")
         for k, v in node.items():
-            if not (skip and k == "source"):
+            out.append(k)
+            b64 = k == "source" and t in ("image", "document") and isinstance(v, dict) and v.get("type") == "base64"
+            if b64:  # a known gap: binary data is not scanned, the rest of the block is
+                _strings({a: b for a, b in v.items() if a != "data"}, out)
+            else:
                 _strings(v, out)
 
 
-def _found(raw: bytes, vault: Vault) -> list[str]:
+def _found(request: web.Request, raw: bytes, vault: Vault) -> list[str]:
+    snap = _Snapshot(vault)
+    texts = [request.path_qs, unquote(request.path_qs)]
+    texts += [v for k, v in request.headers.items() if k.lower() not in _NOT_SCANNED]
+    dupes: list = []
+
+    def pairs(items):
+        d = {}
+        for k, v in items:
+            if k in d:
+                dupes.append(d[k])  # json.loads keeps the last value; walk the one it drops too
+            d[k] = v
+        return d
+
     try:
-        texts: list[str] = []
-        _strings(json.loads(raw), texts)
+        _strings(json.loads(raw, object_pairs_hook=pairs), texts)
+        _strings(dupes, texts)
     except ValueError:  # not JSON: check it as text
-        texts = [raw.decode("utf-8", "replace")]
+        texts.append(raw.decode("utf-8", "replace"))
     labels: list[str] = []
     for t in texts:
         if t:
-            labels += [l for l in contains_secret(t, vault) if l not in labels]
+            labels += [l for l in contains_secret(t, snap) if l not in labels]
     return labels
 
 
@@ -53,21 +89,24 @@ def make_app(vault_loader: Callable[[], Vault], upstream: str = "https://api.ant
     async def handle(request: web.Request) -> web.StreamResponse:
         raw = await request.read()
         try:
-            labels = _found(raw, vault_loader())
+            labels = _found(request, raw, vault_loader())
         except VaultError:
             return web.json_response({"error": "vault unavailable"}, status=403)
         if labels:
             # stored names are capitals; anything else is a detector kind
             names = [l for l in labels if l.isupper()]
             kinds = [l for l in labels if not l.isupper()]
-            await asyncio.to_thread(_audit, names, kinds)
+            try:
+                await asyncio.wait_for(asyncio.to_thread(_audit, names, kinds), AUDIT_TIMEOUT)
+            except asyncio.TimeoutError:
+                pass  # a hung vaultd must not delay the 403
             try:
                 await asyncio.to_thread(approvals.notify, "R2 blocked a request", "Secret in request: " + ", ".join(labels))
             except Exception:
                 pass  # a failed alert must not change the block
             return web.json_response({"error": "blocked", "names": names}, status=403)
         headers = {k: v for k, v in request.headers.items() if k.lower() not in _DROP_REQ}
-        async with aiohttp.ClientSession(auto_decompress=False) as s:
+        async with aiohttp.ClientSession(auto_decompress=False, timeout=aiohttp.ClientTimeout(total=None, sock_connect=30)) as s:
             async with s.request(request.method, upstream + request.path_qs, data=raw, headers=headers) as up:
                 resp = web.StreamResponse(
                     status=up.status, headers={k: v for k, v in up.headers.items() if k.lower() not in _DROP_RESP}
