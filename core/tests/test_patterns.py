@@ -36,6 +36,8 @@ def test_detects(text, kind):
     "token is refreshed-automatically:",
     "(token is refreshed-automatically)",
     "(token is refreshed-automatically!)",
+    "*token is refreshed-automatically*",
+    *[f"token is refreshed-automatically{c}" for c in "—…>~/!?:."],
 ])
 def test_ignores_lookalikes(text):
     assert detect(text) == []
@@ -90,7 +92,12 @@ def test_high_entropy_without_context_ignored():
     assert detect("see aB3xK9mQ2zL7vR4tY8wN1pC6 for details") == []
 
 
-@pytest.mark.parametrize("text", ["token is hT9#kq2LmZ!w8x", "token is hT9#kq2LmZ!w8x."])
-def test_secret_after_context_word_without_trailing_dot(text):
+@pytest.mark.parametrize("text,value", [
+    ("token is hT9#kq2LmZ!w8x", "hT9#kq2LmZ!w8x"),
+    ("token is hT9#kq2LmZ!w8x.", "hT9#kq2LmZ!w8x"),
+    ("token is hT9#kq2LmZ!w8x!", "hT9#kq2LmZ!w8x!"),
+    ("token is hT9#kq2LmZ!w8x)", "hT9#kq2LmZ!w8x)"),
+])
+def test_secret_after_context_word_drops_only_sentence_ender(text, value):
     fs = detect(text)
-    assert [(f.kind, f.value) for f in fs] == [("secret", "hT9#kq2LmZ!w8x")]
+    assert [(f.kind, f.value) for f in fs] == [("secret", value)]

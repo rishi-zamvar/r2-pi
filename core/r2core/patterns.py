@@ -98,7 +98,8 @@ _RULES = [
     ("secret", re.compile(
         r"\b\w*(?:key|token|password|passwd|secret|pwd)\w*\b\s*[:=]\s*[\"']?([^\s\"',;]{12,})", re.I), 1, _high_entropy),
     ("secret", re.compile(
-        r"\b(?:key|token|password|secret)\s+(?:is\s+)?[\"']?((?=[^\s\"',;]*[^A-Za-z\s\"',;.:!?()\[\]{}-])[^\s\"',;]{11,}[^\s\"',;.:!?)\]}])", re.I), 1, _high_entropy),
+        # whitespace form: value must hold a digit; keep the whole non-space run minus one final . , ;
+        r"\b(?:key|token|password|secret)\s+(?:is\s+)?[\"']?((?=[^\s\"']*\d)[^\s\"']{12,}?)[.,;]?(?![^\s\"'])", re.I), 1, _high_entropy),
     # ponytail: URLs after = or : in config lines are flagged too; add an allowlist if too noisy
     ("secret", re.compile(r"^[ \t]*[\w.-]+[ \t]*[:=][ \t]*[\"']?([^\s\"']{20,})", re.M), 1, _high_entropy),
 ]
