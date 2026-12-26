@@ -8,12 +8,13 @@ TimeoutStartSec=1500
 EnvironmentFile=-/etc/r2/vault.env
 # Each regular file is copied to a new root-owned inode (Claude keeps no handle on it) and the inbox file removed.
 # Symlinks and other non-files are discarded; the copy is checked again.
-ExecStart=/bin/sh -c 'umask 077; mkdir -p -m 0700 /var/lib/r2/guardrail; \
+# umask 077 covers only the copy: the updater must leave /opt/r2 files readable (guardrail.py sets 022).
+ExecStart=/bin/sh -c 'mkdir -p -m 0700 /var/lib/r2/guardrail; \
   for f in /srv/r2/guardrail-inbox/* /srv/r2/guardrail-inbox/.[!.]*; do \
     [ -e "$f" ] || [ -L "$f" ] || continue; \
     if [ -L "$f" ] || [ ! -f "$f" ]; then rm -rf -- "$f"; continue; fi; \
     p=/var/lib/r2/guardrail/$(date +%%s)-$(basename "$f"); \
-    cp -P --no-preserve=all -- "$f" "$p"; rm -f -- "$f"; chown -h root:root "$p"; \
+    (umask 077; cp -P --no-preserve=all -- "$f" "$p"); rm -f -- "$f"; chown -h root:root "$p"; \
     if [ -L "$p" ] || [ ! -f "$p" ]; then rm -rf -- "$p"; continue; fi; \
     /opt/r2/venv/bin/python -I -m r2core.guardrail apply "$p"; rc=$?; \
     echo "guardrail $(basename "$p") exit $rc"; \

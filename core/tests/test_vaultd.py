@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from pyrage import x25519
 
-from conftest import fake_card, fake_key
+from conftest import DEPLOY, fake_card, fake_key
 from r2core import client, vaultd
 from r2core.vault import Vault
 
@@ -177,6 +177,8 @@ def test_rename_refuses_value_like_new_name(srv):
 
 @pytest.mark.parametrize("uid_env", ["", "0"])
 def test_owner_ops_denied_for_other_uids(srv, monkeypatch, uid_env):
+    if uid_env == "0" and os.getuid() == 0:
+        pytest.skip("as root, uid 0 is the caller (the guardrail gate runs the suite as root)")
     client.call("command", text="/vault KEEP_ME abc123xyz789")
     monkeypatch.setenv("R2_OWNER_UIDS", uid_env)  # empty = deny; 0 is not us
     for op, f in [("rename", {"old": "KEEP_ME", "new": "OTHER"}), ("remove", {"name": "KEEP_ME"}),
@@ -239,7 +241,7 @@ BUY = {"symbol": "VOO", "side": "buy", "type": "limit", "quantity": "2", "limit_
 
 @pytest.fixture
 def trade(srv, tmp_path, monkeypatch):
-    monkeypatch.setenv("R2_TRADING_TOML", str(Path(__file__).parents[2] / "deploy" / "trading.toml"))
+    monkeypatch.setenv("R2_TRADING_TOML", str(DEPLOY / "trading.toml"))
     monkeypatch.setenv("R2_TRADING_FREEZE", str(tmp_path / "trading.freeze"))
     monkeypatch.setattr(vaultd.trading, "_regular_hours", lambda now: True)  # tests run at any hour
     sent = []

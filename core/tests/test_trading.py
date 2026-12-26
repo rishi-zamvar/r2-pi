@@ -1,15 +1,15 @@
 import tomllib
 from datetime import datetime, timedelta
 from decimal import Decimal
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from conftest import DEPLOY
 from r2core import trading
 from r2core.trading import decide, notional
 
 ET = ZoneInfo("America/New_York")
 NOW = datetime(2026, 12, 23, 11, 0, tzinfo=ET)  # a Wednesday
-CFG = tomllib.loads((Path(__file__).parents[2] / "deploy" / "trading.toml").read_text())
+CFG = tomllib.loads((DEPLOY / "trading.toml").read_text())
 P = "mcp__robinhood-trading__"
 
 

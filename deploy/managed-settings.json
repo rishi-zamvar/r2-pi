@@ -23,6 +23,14 @@
           {"type": "command", "command": "/opt/r2/venv/bin/python -I -m r2core.hooks post", "onFailure": "block"}
         ]
       }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {"type": "command", "command": "/opt/r2/venv/bin/python -I -m r2core.hooks fail"}
+        ]
+      }
     ]
   },
   "permissions": {

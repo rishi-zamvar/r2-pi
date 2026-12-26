@@ -1,4 +1,5 @@
-"""Claude Code hooks. `post` scrubs tool output; `pre` puts secrets back into files and asks the owner before side effects.
+"""Claude Code hooks. `post` scrubs tool output; `fail` stores secrets seen in a failed tool's error;
+`pre` puts secrets back into files and asks the owner before side effects.
 
 Restored values are only written to disk. They never go to stdout, stderr or logs.
 """
@@ -92,6 +93,16 @@ def post(data: dict) -> dict | None:
     if new == resp:
         return None
     return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "updatedToolOutput": new}}
+
+
+def failure(data: dict) -> None:
+    """PostToolUseFailure: Claude Code offers no field to rewrite the error text (checked against the bundled CLI),
+    so the error goes to Claude as is. Scrubbing it with autostore stores any secret in it; the proxy then blocks
+    the request carrying it and the runner starts a new session."""
+    err = data.get("error")
+    if isinstance(err, str) and err:
+        call("scrub", text=err, source=data.get("tool_name", ""), autostore=True)
+    return None
 
 
 def _decide(decision: str, reason: str) -> dict:
@@ -283,11 +294,11 @@ def main(argv: list[str]) -> None:
     data = None
     try:
         data = json.load(sys.stdin)
-        if _BROKEN and mode != "post":
+        if _BROKEN and mode == "pre":
             raise RuntimeError("broken import")
-        out = {"post": post, "pre": pre}[mode](data)
-    except Exception:
-        out = _crash_hide(data) if mode == "post" else _decide("deny", "R2 hook error.")
+        out = {"post": post, "pre": pre, "fail": failure}[mode](data)
+    except Exception:  # fail: nothing to rewrite or deny, the tool already ran
+        out = _crash_hide(data) if mode == "post" else None if mode == "fail" else _decide("deny", "R2 hook error.")
     if out is not None:
         print(json.dumps(out, ensure_ascii=False))
 

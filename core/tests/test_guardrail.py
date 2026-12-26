@@ -1,4 +1,5 @@
 import os
+import stat
 import subprocess
 
 import pytest
@@ -83,6 +84,19 @@ def test_rolled_back_when_tests_fail(run, repo, tmp_path):
     assert rc == 3 and (repo / "r2core/g.txt").read_text() == "old\n" and calls["restart"] == 0
     assert git(repo, "status", "--porcelain") == ""
     assert not (tmp_path / "applied").exists()
+
+
+@pytest.mark.parametrize("tests_ok", [True, False])
+def test_touched_files_stay_world_readable_under_umask_077(run, repo, tests_ok):
+    """The service runs under umask 077; hooks and services must still read the code as other users."""
+    old = os.umask(0o077)
+    try:
+        rc, _ = run(tests_ok=tests_ok)
+        assert os.umask(0o077) == 0o077  # apply() put the umask back
+    finally:
+        os.umask(old)
+    assert rc == (0 if tests_ok else 3)
+    assert stat.S_IMODE((repo / "r2core/g.txt").stat().st_mode) == 0o644
 
 
 def test_bad_patch_returns_4(run):

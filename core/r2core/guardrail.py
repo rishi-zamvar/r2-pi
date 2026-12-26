@@ -101,6 +101,15 @@ def _rollback(root: Path) -> None:
 
 def apply(patch: Path, root: Path = ROOT, ask=approvals.ask, run_tests=_run_tests, restart=_restart,
           applied_dir: Path = APPLIED, now=time.time) -> int:
+    # git writes files under our umask; code in /opt/r2 must stay readable by claude and the services.
+    old = os.umask(0o022)
+    try:
+        return _apply(patch, root, ask, run_tests, restart, applied_dir, now)
+    finally:
+        os.umask(old)
+
+
+def _apply(patch, root, ask, run_tests, restart, applied_dir, now) -> int:
     data = _read(patch)
     if data is None or not _summary_ok(root, data) or _git(root, "apply", "--check", "-", data=data).returncode != 0:
         return 4

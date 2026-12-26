@@ -432,3 +432,34 @@ def test_robinhood_record_failure_still_scrubs(monkeypatch):
     monkeypatch.setattr(hooks, "call", call)
     out = post(tool_name=RH + "review_equity_order", tool_input={}, tool_response={"text": REAL})
     assert out["hookSpecificOutput"]["updatedToolOutput"] == {"text": "⟦API_KEY_1⟧"}
+
+
+# A failed tool's error text can't be rewritten (Claude Code has no output field for PostToolUseFailure),
+# so the hook stores what it finds; the proxy then blocks the stored value on its way out.
+def test_failure_scrubs_error_with_autostore(vault):
+    err = f"Exit code 1\ntoken {REAL}"
+    out = hooks.failure({"hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "tool_input": {}, "error": err})
+    assert out is None
+    assert vault == [("scrub", {"text": err, "source": "Bash", "autostore": True})]
+
+
+def test_failure_without_error_text_calls_nothing(vault):
+    assert hooks.failure({"tool_name": "Bash", "error": ""}) is None and vault == []
+
+
+def test_main_fail_mode_prints_nothing_even_when_vault_down(down, monkeypatch, capsys):
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"tool_name": "Bash", "error": REAL})))
+    hooks.main(["fail"])
+    assert capsys.readouterr().out == ""
+
+
+def test_main_garbage_stdin_fail_exit_zero():
+    r = run("fail", "not json")
+    assert r.returncode == 0 and r.stdout == ""
+
+
+def test_failure_hook_registered_in_managed_settings():
+    from conftest import DEPLOY
+    hooks_cfg = json.loads((DEPLOY / "managed-settings.json").read_text())["hooks"]
+    cmds = [h["command"] for m in hooks_cfg["PostToolUseFailure"] for h in m["hooks"] if m["matcher"] == "*"]
+    assert cmds == ["/opt/r2/venv/bin/python -I -m r2core.hooks fail"]
