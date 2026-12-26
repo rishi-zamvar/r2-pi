@@ -8,11 +8,11 @@ class VaultUnavailable(Exception):
     pass
 
 
-def call(op: str, **fields) -> dict:
+def call(op: str, *, timeout: float = 330, **fields) -> dict:
     path = os.environ.get("R2_VAULT_SOCK", "/run/r2/vault.sock")
     try:
         with socket.socket(socket.AF_UNIX) as s:
-            s.settimeout(330)  # a run can take 300 s
+            s.settimeout(timeout)  # default 330: a run can take 300 s
             s.connect(path)
             s.sendall(json.dumps({"op": op, **fields}).encode() + b"\n")
             with s.makefile("rb") as f:

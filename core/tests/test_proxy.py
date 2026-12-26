@@ -195,3 +195,42 @@ async def test_hung_audit_does_not_delay_block(rig, secret, monkeypatch):
     t = time.monotonic()
     assert (await cli.post("/v1/messages", data=msg(secret))).status == 403
     assert time.monotonic() - t < 0.9
+
+
+async def test_headerless_gzip_body_blocked(rig, secret):
+    import gzip
+    cli, seen, _, _ = rig
+    r = await cli.post("/v1/messages", data=gzip.compress(msg(secret)))
+    assert r.status == 403 and await r.json() == {"error": "unreadable body"} and not seen
+
+
+async def test_utf16_text_body_blocked(rig, secret):
+    cli, seen, _, _ = rig
+    r = await cli.post("/v1/messages", data=("key=" + secret).encode("utf-16"))
+    assert r.status == 403 and not seen
+
+
+async def test_raw_secret_in_fake_image_data_blocked(rig, secret):
+    cli, seen, _, _ = rig
+    use = {"type": "tool_use", "id": "x", "name": "n", "input": {"type": "image", "source": {"type": "base64", "data": secret}}}
+    assert (await cli.post("/v1/messages", data=msg([use]))).status == 403 and not seen
+
+
+async def test_clean_gzip_request_forwarded(rig):
+    import gzip
+    cli, seen, _, _ = rig
+    r = await cli.post("/v1/messages", data=gzip.compress(msg("hi")), headers={"Content-Encoding": "gzip"})
+    assert r.status == 200 and seen[0][0] == msg("hi") and "content-encoding" not in seen[0][1]
+
+
+def test_client_call_timeout_kwarg(monkeypatch):
+    import socket, tempfile
+    from r2core import client
+    sock = tempfile.mkdtemp(dir="/tmp") + "/s"
+    srv = socket.socket(socket.AF_UNIX)
+    srv.bind(sock)
+    srv.listen()
+    monkeypatch.setenv("R2_VAULT_SOCK", sock)
+    with pytest.raises(client.VaultUnavailable):  # server never answers
+        client.call("block", timeout=0.2)
+    srv.close()

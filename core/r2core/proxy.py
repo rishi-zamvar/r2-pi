@@ -1,5 +1,6 @@
 """Egress proxy: forward Claude's requests to Anthropic unchanged, or refuse with 403 if a secret is in them."""
 import asyncio
+import base64
 import hashlib
 import json
 from typing import Callable
@@ -12,10 +13,14 @@ from . import approvals, client
 from .scrubber import contains_secret
 from .vault import Vault, VaultError
 
-_DROP_REQ = {"host", "content-length", "connection", "transfer-encoding"}
+_DROP_REQ = {"host", "content-encoding", "content-length", "connection", "transfer-encoding"}
 _NOT_SCANNED = {"authorization", "x-api-key"}  # Claude Code's own credentials
 AUDIT_TIMEOUT = 2
 _DROP_RESP = {"content-length", "connection", "transfer-encoding"}
+
+
+class _Unreadable(Exception):
+    pass
 
 
 class _Snapshot:
@@ -33,7 +38,14 @@ class _Snapshot:
         return hashlib.sha256(value.encode()).hexdigest() in self._allow
 
 
-def _strings(node, out: list[str], parent_type=None) -> None:
+def _is_base64(data) -> bool:
+    try:
+        return isinstance(data, str) and base64.b64decode(data, validate=True) is not None
+    except ValueError:
+        return False
+
+
+def _strings(node, out: list[str]) -> None:
     """Collect every decoded string and key. Only base64 image/document data is skipped."""
     if isinstance(node, str):
         out.append(node)
@@ -45,7 +57,7 @@ def _strings(node, out: list[str], parent_type=None) -> None:
         t = node.get("type")
         for k, v in node.items():
             out.append(k)
-            b64 = k == "source" and t in ("image", "document") and isinstance(v, dict) and v.get("type") == "base64"
+            b64 = k == "source" and t in ("image", "document") and isinstance(v, dict) and v.get("type") == "base64" and _is_base64(v.get("data"))
             if b64:  # a known gap: binary data is not scanned, the rest of the block is
                 _strings({a: b for a, b in v.items() if a != "data"}, out)
             else:
@@ -66,11 +78,12 @@ def _found(request: web.Request, raw: bytes, vault: Vault) -> list[str]:
             d[k] = v
         return d
 
-    try:
-        _strings(json.loads(raw, object_pairs_hook=pairs), texts)
+    if raw:
+        try:
+            _strings(json.loads(raw, object_pairs_hook=pairs), texts)
+        except ValueError:  # compressed or odd-encoded bodies can't be scanned, so they don't pass
+            raise _Unreadable
         _strings(dupes, texts)
-    except ValueError:  # not JSON: check it as text
-        texts.append(raw.decode("utf-8", "replace"))
     labels: list[str] = []
     for t in texts:
         if t:
@@ -80,7 +93,7 @@ def _found(request: web.Request, raw: bytes, vault: Vault) -> list[str]:
 
 def _audit(names: list[str], kinds: list[str]) -> None:
     try:
-        client.call("block", names=names, detectors=kinds)
+        client.call("block", timeout=AUDIT_TIMEOUT, names=names, detectors=kinds)
     except client.VaultUnavailable:
         pass  # the audit line is best effort; the block stands
 
@@ -92,6 +105,8 @@ def make_app(vault_loader: Callable[[], Vault], upstream: str = "https://api.ant
             labels = _found(request, raw, vault_loader())
         except VaultError:
             return web.json_response({"error": "vault unavailable"}, status=403)
+        except _Unreadable:
+            return web.json_response({"error": "unreadable body"}, status=403)
         if labels:
             # stored names are capitals; anything else is a detector kind
             names = [l for l in labels if l.isupper()]
