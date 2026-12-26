@@ -4,6 +4,7 @@ Description=Apply guardrail patches (owner approves each one)
 [Service]
 Type=oneshot
 User=root
+TimeoutStartSec=1500
 EnvironmentFile=-/etc/r2/vault.env
 # Each regular file is copied to a new root-owned inode (Claude keeps no handle on it) and the inbox file removed.
 # Symlinks and other non-files are discarded; the copy is checked again.

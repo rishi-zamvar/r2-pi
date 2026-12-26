@@ -199,3 +199,39 @@ def test_restart_failure_returns_nonzero(repo, tmp_path):
 def test_git_style_delete_of_managed_settings_returns_4(run):
     text = "diff --git a/deploy/managed-settings.json b/deploy/managed-settings.json\ndeleted file mode 100644\n"
     assert run(text)[0] == 4
+
+
+# A blank line inside a hunk is context for git. Whatever follows it is a second file.
+LEAD = "--- a/r2core/g.txt\n+++ b/r2core/g.txt\n@@ -1,3 +1,3 @@\n-old\n+new\n\n x\n"
+SECOND = {
+    "setup.py": "--- /dev/null\n+++ b/setup.py\n@@ -0,0 +1 @@\n+x\n",
+    "delete": "diff --git a/deploy/managed-settings.json b/deploy/managed-settings.json\ndeleted file mode 100644\n"
+              "--- a/deploy/managed-settings.json\n+++ /dev/null\n@@ -1 +0,0 @@\n-{}\n",
+    "symlink": "diff --git a/r2core/l b/r2core/l\nnew file mode 120000\n--- /dev/null\n+++ b/r2core/l\n@@ -0,0 +1 @@\n+/etc/passwd\n",
+    "mode": "diff --git a/r2core/g.txt b/r2core/g.txt\nold mode 100644\nnew mode 100755\n",
+}
+
+
+@pytest.mark.parametrize("name", list(SECOND))
+def test_second_file_after_blank_context_line_is_still_checked(run, repo, name):
+    (repo / "r2core/g.txt").write_text("old\n\nx\n")
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "x")
+    rc, calls = run(LEAD + SECOND[name])
+    assert rc == 4 and calls["asked"] == []
+    assert git(repo, "status", "--porcelain") == "" and (repo / "deploy/managed-settings.json").exists()
+    assert not (repo / "setup.py").exists() and not (repo / "r2core/l").exists()
+
+
+def test_failed_commit_is_fully_rolled_back(run, repo):
+    hook = repo / ".git/hooks/pre-commit"
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    rc, calls = run()
+    assert rc == 5 and (repo / "r2core/g.txt").read_text() == "old\n" and git(repo, "status", "--porcelain") == ""
+
+
+def test_sensitive_paths_listed_before_cap(run):
+    names = [f"r2core/f{i}.txt" for i in range(20)] + ["r2core/hooks.py", "deploy/system.md"]
+    text = "".join(f"--- /dev/null\n+++ b/{n}\n@@ -0,0 +1 @@\n+x\n" for n in names)
+    _, calls = run(text)
+    assert "r2core/hooks.py" in calls["asked"][0] and "deploy/system.md" in calls["asked"][0]

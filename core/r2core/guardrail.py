@@ -5,7 +5,6 @@ Run by r2-guardrail.service. Exit: 0 applied, 2 denied, 3 tests failed (rolled b
 The patch file is read once; check, ask, apply and archive all use those bytes.
 """
 import os
-import re
 import stat
 import subprocess
 import sys
@@ -21,9 +20,7 @@ MAX_ASK = 120
 MAX_FILES = 15
 TEST_TIMEOUT = 600
 ALLOWED = ("r2core/", "tests/", "deploy/")
-PROTECTED = "deploy/managed-settings.json"
-HEADER = re.compile(r"(?:--- |\+\+\+ |diff --git |rename (?:from|to) |copy (?:from|to) )(.*)")
-HUNK = re.compile(r"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
+SENSITIVE = ("r2core/guardrail.py", "r2core/hooks.py", "r2core/proxy.py", "tests/conftest.py")
 
 
 def _git(root: Path, *args: str, data: bytes | None = None) -> subprocess.CompletedProcess:
@@ -41,45 +38,37 @@ def _read(patch: Path) -> bytes | None:
         return f.read() if stat.S_ISREG(st.st_mode) and st.st_nlink == 1 else None
 
 
-def _clean(p: str) -> str:
-    return p.split("\t")[0].removeprefix("a/").removeprefix("b/")
+def _numstat(root: Path, data: bytes) -> list[tuple[str, str, str]] | None:
+    """(added, deleted, path) for every path git says the patch touches; renames give old and new."""
+    r = _git(root, "apply", "--numstat", "-z", "-", data=data)
+    if r.returncode != 0:
+        return None
+    toks = r.stdout.decode(errors="replace").split("\0")
+    rows, i = [], 0
+    while i < len(toks) and toks[i]:
+        a, d, p = toks[i].split("\t", 2)
+        if p:
+            rows.append((a, d, p))
+            i += 1
+        else:
+            rows += [(a, d, toks[i + 1]), (a, d, toks[i + 2])]
+            i += 3
+    return rows
 
 
-def _paths_ok(text: str) -> bool:
-    """Header lines only (hunk bodies skipped). Paths must be allowlisted; no symlinks; managed settings
-    may be edited but not deleted or renamed."""
-    old = new = 0
-    gone = None  # path named by the last "---" line
-    for line in text.splitlines():
-        if old > 0 or new > 0:
-            if line.startswith(" "):
-                old, new = old - 1, new - 1
-            elif line.startswith("-"):
-                old -= 1
-            elif line.startswith("+"):
-                new -= 1
-            continue
-        if "mode 120000" in line or (line.startswith("deleted file mode") and gone == PROTECTED):
+def _allowed(p: str) -> bool:
+    return not p.startswith("/") and ".." not in p.split("/") and (p.startswith(ALLOWED) or p == "pyproject.toml")
+
+
+def _summary_ok(root: Path, data: bytes) -> bool:
+    """No symlinks, mode changes, or delete/rename/copy of the managed settings."""
+    r = _git(root, "apply", "--summary", "-", data=data)
+    for line in r.stdout.decode(errors="replace").splitlines():
+        if "mode 120000" in line or line.startswith(" mode change"):
             return False
-        m = HEADER.match(line)
-        if not m:
-            h = HUNK.match(line)
-            if h:
-                old, new = int(h[1] or 1), int(h[2] or 1)
-            continue
-        paths = m[1].split(" ") if line.startswith("diff ") else [m[1]]
-        for p in map(_clean, paths):
-            if p == "/dev/null":
-                continue
-            if p.startswith("/") or ".." in p.split("/") or not (p.startswith(ALLOWED) or p == "pyproject.toml"):
-                return False
-        if line.startswith(("--- ", "diff ")):
-            gone = _clean(paths[0])
-        elif line.startswith("+++ ") and _clean(m[1]) == "/dev/null" and gone == PROTECTED:
+        if line.startswith((" delete ", " rename ", " copy ")) and "managed-settings.json" in line:
             return False
-        if line.startswith(("rename from ", "copy from ")) and _clean(m[1]) == PROTECTED:
-            return False
-    return True
+    return r.returncode == 0
 
 
 def _run_tests(root: Path) -> bool:
@@ -94,34 +83,34 @@ def _restart() -> None:
     subprocess.run(["systemctl", "restart", *UNITS], check=True)
 
 
-def _summary(data: bytes, numstat: str) -> str:
+def _summary(data: bytes, rows: list[tuple[str, str, str]]) -> str:
     first = (data.decode(errors="replace").splitlines() or [""])[0][:MAX_ASK]
-    rows = [r.split("\t", 2) for r in numstat.splitlines() if r.count("\t") == 2]
-    lines = [f"+{a} -{d} {p}" for a, d, p in rows[:MAX_FILES]]
-    if len(rows) > MAX_FILES:
-        lines.append(f"and {len(rows) - MAX_FILES} more")
+    # Sensitive paths first, so the cap can never hide them.
+    rows = sorted(rows, key=lambda r: not (r[2] in SENSITIVE or r[2].startswith("deploy/")))
+    lines = [f"+{a} -{d} {p}" for a, d, p in rows[:max(MAX_FILES, sum(1 for r in rows if r[2] in SENSITIVE or r[2].startswith("deploy/")))]]
+    if len(rows) > len(lines):
+        lines.append(f"and {len(rows) - len(lines)} more")
     return f"Claude says: {first}\n" + "\n".join(lines)
 
 
 def _rollback(root: Path) -> None:
-    _git(root, "checkout", "--", ".")
+    _git(root, "reset", "-q", "--hard", "HEAD")
     _git(root, "clean", "-fdq")
 
 
 def apply(patch: Path, root: Path = ROOT, ask=approvals.ask, run_tests=_run_tests, restart=_restart,
           applied_dir: Path = APPLIED, now=time.time) -> int:
     data = _read(patch)
-    if data is None or not _paths_ok(data.decode(errors="replace")):
+    if data is None or not _summary_ok(root, data) or _git(root, "apply", "--check", "-", data=data).returncode != 0:
         return 4
-    stat_ = _git(root, "apply", "--numstat", "-", data=data)
-    if stat_.returncode != 0 or _git(root, "apply", "--check", "-", data=data).returncode != 0:
+    rows = _numstat(root, data)
+    if not rows or not all(_allowed(p) for _, _, p in rows):
         return 4
-    out = stat_.stdout.decode(errors="replace")
-    paths = [r.split("\t", 2)[2] for r in out.splitlines() if r.count("\t") == 2]
-    if paths and _git(root, "check-ignore", "-q", "--stdin", data="\n".join(paths).encode()).returncode == 0:
+    ignored = _git(root, "check-ignore", "-q", "--stdin", "-z", data="\0".join(p for _, _, p in rows).encode())
+    if ignored.returncode == 0:
         return 4
     try:
-        ok = ask(_summary(data, out))
+        ok = ask(_summary(data, rows))
     except Exception:  # no topic, no network: deny
         return 2
     if not ok:
