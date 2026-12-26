@@ -1,0 +1,5 @@
+[
+ {"pokemon": "Chimchar", "type": "Fire", "job": "Chief of Staff: the owner's main contact, coordinates every other agent", "tasks": ["ran the morning brief", "told Riolu to move the 3 PM meeting", "had Gastly reorder ear tips", "followed up with 12 alumni"], "past": []},
+ {"pokemon": "Gastly", "type": "Ghost/Poison", "job": "browser agent: signs up, buys and books on websites", "tasks": ["checked out at Amazon", "signed up for a climbing gym", "booked two concert tickets", "got stuck on a bank login and called the owner"], "past": []},
+ {"pokemon": "Charcadet", "type": "Fire", "job": "privacy guard: keeps secrets out of the cloud", "tasks": ["stored a new GitHub token in the vault", "blocked a request with a card number", "rotated a password"], "past": []}
+]
