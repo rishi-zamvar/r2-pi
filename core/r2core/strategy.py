@@ -2,14 +2,16 @@
 import asyncio
 import json
 import os
+import re
 import sys
 import tomllib
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 ET = ZoneInfo("America/New_York")
 ROOT = "/srv/r2/work/strategies"
+STALE_MIN = 30  # a slot older than this is not fired, so enabling at 15:00 skips 09:45
 RULES = "/etc/r2/guardrails/trading-rules.md"
 
 TEMPLATE_MD = """# {name}
@@ -42,26 +44,46 @@ def load(d: Path) -> dict:
         return {}
 
 
+def valid_name(name: str) -> bool:
+    return re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name) is not None
+
+
+def latest_slot(cfg: dict, now: datetime) -> datetime | None:
+    """Newest run_at slot today that is at most STALE_MIN old. Raises on a malformed run_at."""
+    run_at = cfg["run_at"]
+    if not isinstance(run_at, list):
+        raise TypeError("run_at must be a list")
+    slots = [datetime.combine(now.date(), time.fromisoformat(t), ET) for t in run_at]
+    slots = [s for s in slots if s <= now and now - s <= timedelta(minutes=STALE_MIN)]
+    return max(slots, default=None)
+
+
+def to_et(now: datetime) -> datetime:
+    return now.astimezone(ET) if now.tzinfo else now.replace(tzinfo=ET)
+
+
 def due(strategies: list[Path], now: datetime, last_runs: dict[str, str]) -> list[str]:
-    """Enabled strategies whose latest run_at slot today (ET) came after their last run."""
-    now = now.astimezone(ET) if now.tzinfo else now.replace(tzinfo=ET)
+    """Enabled strategies whose latest recent run_at slot today (ET) came after their last run."""
+    now = to_et(now)
     if now.weekday() >= 5:  # ponytail: no holiday calendar; a holiday run just finds the market closed
         return []
     out = []
     for d in strategies:
-        cfg = load(d)
-        if not cfg.get("enabled"):
-            continue
         try:
-            slots = [datetime.combine(now.date(), time.fromisoformat(t), ET) for t in cfg.get("run_at", [])]
-        except ValueError:
-            continue
-        slots = [s for s in slots if s <= now]
-        if not slots:
-            continue
-        last = last_runs.get(d.name)
-        if last is None or datetime.fromisoformat(last) < max(slots):
-            out.append(d.name)
+            cfg = load(d)
+            if cfg.get("enabled") is not True:
+                continue
+            slot = latest_slot(cfg, now)
+            if slot is None:
+                continue
+            try:
+                last = datetime.fromisoformat(last_runs[d.name])
+            except (KeyError, TypeError, ValueError):
+                last = None
+            if last is None or last < slot:
+                out.append(d.name)
+        except (TypeError, ValueError, KeyError):  # one bad strategy must not stop the others
+            print(f"strategy {d.name}: bad strategy.toml, skipped", file=sys.stderr)
     return out
 
 
@@ -78,6 +100,8 @@ def turn_text(name: str, rules: str) -> str:
 
 
 def new(root: Path, name: str) -> Path:
+    if not valid_name(name):
+        raise ValueError("Name must be lowercase letters, digits, - or _, starting with a letter or digit.")
     d = root / name
     d.mkdir(parents=True)  # FileExistsError if taken
     (d / "strategy.md").write_text(TEMPLATE_MD.format(name=name))
@@ -87,38 +111,59 @@ def new(root: Path, name: str) -> Path:
 
 
 def folders(root: Path) -> list[Path]:
-    return sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")) if root.is_dir() else []
+    return sorted(p for p in root.iterdir() if p.is_dir() and valid_name(p.name)) if root.is_dir() else []
 
 
-def tick(root: Path, now: datetime, rules: str, send) -> None:
-    """Run what is due, one at a time. The run is recorded first: a crash must not re-fire an order-placing turn."""
-    store = root / ".last_runs.json"
+def read_last(root: Path) -> dict:
     try:
-        last = json.loads(store.read_text())
+        last = json.loads((root / ".last_runs.json").read_text())
     except (OSError, ValueError):
-        last = {}
-    for name in due(folders(root), now, last):
-        last[name] = now.isoformat()
-        tmp = store.with_suffix(".tmp")
-        tmp.write_text(json.dumps(last))
-        os.replace(tmp, store)
-        send(turn_text(name, rules))
+        return {}
+    return last if isinstance(last, dict) else {}
 
 
-def send_to_runner(text: str) -> None:
-    """Send one turn over the gateway's runner client; print the answer (the journal has the detail)."""
+def record(root: Path, name: str, now: datetime) -> None:
+    last = read_last(root)
+    last[name] = to_et(now).isoformat()
+    store = root / ".last_runs.json"
+    tmp = store.with_suffix(".tmp")
+    tmp.write_text(json.dumps(last))
+    os.replace(tmp, store)
+
+
+def tick(root: Path, now: datetime, rules: str, send) -> int:
+    """Run what is due, one at a time. The run is recorded first: a crash must not re-fire an order-placing turn.
+    Returns non-zero if any turn failed."""
+    code = 0
+    for name in due(folders(root), now, read_last(root)):
+        record(root, name, now)
+        code |= send(turn_text(name, rules)) or 0
+    return code
+
+
+def send_to_runner(text: str) -> int:
+    """Send one turn over the gateway's runner client; print the answer. Non-zero if it errored or never finished."""
     from .gateway import runner_call
+    result = {"done": False, "error": False}
 
     async def go():
-        async for ev in runner_call(text):
-            if ev["type"] == "text":
-                print(ev["data"])
-            elif ev["type"] == "error":
-                print(f"runner error: {ev['data']}", file=sys.stderr)
+        try:
+            async for ev in runner_call(text):
+                if ev["type"] == "text":
+                    print(ev["data"])
+                elif ev["type"] == "error":
+                    result["error"] = True
+                    print(f"runner error: {ev['data']}", file=sys.stderr)
+                elif ev["type"] == "done":
+                    result["done"] = True
+        except OSError as e:
+            print(f"runner unreachable: {e.__class__.__name__}", file=sys.stderr)
     asyncio.run(go())
+    return 0 if result["done"] and not result["error"] else 1
 
 
 def read_rules() -> str:
+    """The owner's rules. Empty or unreadable means no turn is sent: Claude must not trade without them."""
     try:
         return Path(os.environ.get("R2_TRADING_RULES", RULES)).read_text().strip()
     except OSError:

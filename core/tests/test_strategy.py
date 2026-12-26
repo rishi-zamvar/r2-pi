@@ -96,6 +96,109 @@ def test_new_makes_template_disabled(tmp_path):
         strategy.new(tmp_path, "mine")
 
 
+def test_bad_run_at_does_not_stop_others(tmp_path):
+    bad = [make(tmp_path, "b1", "enabled = true\nrun_at = 945\n"),
+           make(tmp_path, "b2", "enabled = true\nrun_at = [945]\n"),
+           make(tmp_path, "b3", 'enabled = true\nrun_at = ["xx"]\n')]
+    good = make(tmp_path, "good")
+    assert strategy.due(bad + [good], at(21, "09:45"), {}) == ["good"]
+
+
+def test_bad_last_run_value_is_ignored(tmp_path):
+    d = make(tmp_path, "a")
+    assert strategy.due([d], at(21, "09:45"), {"a": 5}) == ["a"]
+    (tmp_path / ".last_runs.json").write_text("[1]")
+    sent = []
+    strategy.tick(tmp_path, at(21, "09:45"), "R", sent.append)
+    assert len(sent) == 1
+
+
+def test_enabled_must_be_true_boolean(tmp_path):
+    d = make(tmp_path, "a", 'enabled = "false"\nrun_at = ["09:45"]\n')
+    assert strategy.due([d], at(21, "09:45"), {}) == []
+
+
+def test_stale_slot_not_fired(tmp_path):
+    d = make(tmp_path, "a")
+    assert strategy.due([d], at(21, "10:15"), {}) == ["a"]
+    assert strategy.due([d], at(21, "10:16"), {}) == []
+    assert strategy.due([d], at(21, "20:00"), {}) == []
+
+
+def test_names_validated(tmp_path):
+    import pytest
+    for bad in ("../x", "a b", "a\nb", "A", "-a", ""):
+        with pytest.raises(ValueError):
+            strategy.new(tmp_path, bad)
+    assert not (tmp_path.parent / "x").exists()
+    (tmp_path / "Bad Name").mkdir()
+    make(tmp_path, "ok")
+    assert [d.name for d in strategy.folders(tmp_path)] == ["ok"]
+
+
+def test_cli_run_rejects_traversal(tmp_path, monkeypatch):
+    import pytest
+    monkeypatch.setenv("R2_STRATEGIES", str(tmp_path / "s"))
+    (tmp_path / "s").mkdir()
+    rules = tmp_path / "rules.md"
+    rules.write_text("R")
+    monkeypatch.setenv("R2_TRADING_RULES", str(rules))
+    monkeypatch.setattr(strategy, "send_to_runner", lambda t: pytest.fail("sent"))
+    with pytest.raises(SystemExit):
+        cli.main(["strategy", "run", "../.."])
+
+
+def test_missing_or_empty_rules_send_nothing(tmp_path, monkeypatch):
+    import pytest
+    make(tmp_path, "a")
+    monkeypatch.setenv("R2_STRATEGIES", str(tmp_path))
+    monkeypatch.setattr(strategy, "send_to_runner", lambda t: pytest.fail("sent"))
+    for rules in (tmp_path / "nope.md", tmp_path / "empty.md"):
+        (tmp_path / "empty.md").write_text("  \n")
+        monkeypatch.setenv("R2_TRADING_RULES", str(rules))
+        for cmd in (["run", "a"], ["tick"]):
+            with pytest.raises(SystemExit) as e:
+                cli.main(["strategy", *cmd])
+            assert e.value.code not in (0, None)
+
+
+def test_run_records_last_run_so_tick_skips(tmp_path, monkeypatch):
+    import pytest
+    make(tmp_path, "a")
+    rules = tmp_path / "rules.md"
+    rules.write_text("R")
+    monkeypatch.setenv("R2_STRATEGIES", str(tmp_path))
+    monkeypatch.setenv("R2_TRADING_RULES", str(rules))
+    sent = []
+    monkeypatch.setattr(strategy, "send_to_runner", lambda t: sent.append(t) or 0)
+    with pytest.raises(SystemExit) as e:
+        cli.main(["strategy", "run", "a"])
+    assert e.value.code == 0 and len(sent) == 1
+    assert "a" in json.loads((tmp_path / ".last_runs.json").read_text())
+
+
+def test_send_to_runner_nonzero_without_done(monkeypatch):
+    import r2core.gateway as gw
+    def stream(events):
+        async def rc(text):
+            for e in events:
+                yield e
+        return rc
+    monkeypatch.setattr(gw, "runner_call", stream([{"type": "text", "data": "hi"}]))
+    assert strategy.send_to_runner("x") == 1
+    monkeypatch.setattr(gw, "runner_call", stream([{"type": "text", "data": "hi"}, {"type": "done", "data": None}]))
+    assert strategy.send_to_runner("x") == 0
+    monkeypatch.setattr(gw, "runner_call", stream([{"type": "error", "data": "e"}, {"type": "done", "data": None}]))
+    assert strategy.send_to_runner("x") == 1
+
+
+def test_list_survives_bad_run_at(tmp_path, monkeypatch, capsys):
+    make(tmp_path, "a", "enabled = true\nrun_at = 945\n")
+    monkeypatch.setenv("R2_STRATEGIES", str(tmp_path))
+    cli.main(["strategy", "list"])
+    assert "a\ton\tbad run_at" in capsys.readouterr().out
+
+
 def test_cli_strategy_list(tmp_path, monkeypatch, capsys):
     make(tmp_path, "a")
     make(tmp_path, "b", "enabled = false\n")

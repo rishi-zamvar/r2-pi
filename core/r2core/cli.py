@@ -68,18 +68,27 @@ def strategy_cmd(a) -> None:
     if a.cmd == "new":
         try:
             print(f"Created {strategy.new(root, a.name)}. Write strategy.md, then set enabled = true in strategy.toml.")
+        except ValueError as e:
+            sys.exit(str(e))
         except FileExistsError:
             sys.exit(f"{a.name} already exists.")
     elif a.cmd == "list":
         for d in strategy.folders(root):
             cfg = strategy.load(d)
-            print(f"{d.name}\t{'on' if cfg.get('enabled') else 'off'}\t{' '.join(cfg.get('run_at', []))}")
-    elif a.cmd == "run":
-        if not (root / a.name).is_dir():
-            sys.exit(f"No strategy {a.name}.")
-        strategy.send_to_runner(strategy.turn_text(a.name, strategy.read_rules()))
-    else:  # tick: the timer calls this
-        strategy.tick(root, datetime.now(timezone.utc), strategy.read_rules(), strategy.send_to_runner)
+            run_at = cfg.get("run_at")
+            times = " ".join(map(str, run_at)) if isinstance(run_at, list) else "bad run_at"
+            print(f"{d.name}\t{'on' if cfg.get('enabled') is True else 'off'}\t{times}")
+    else:  # run | tick
+        rules = strategy.read_rules()
+        if not rules:
+            sys.exit("Owner rules are missing or unreadable (trading-rules.md); no turn sent.")
+        now = datetime.now(timezone.utc)
+        if a.cmd == "run":
+            if not strategy.valid_name(a.name) or not (root / a.name).is_dir():
+                sys.exit(f"No strategy {a.name}.")
+            strategy.record(root, a.name, now)  # so the timer does not fire the same slot again
+            sys.exit(strategy.send_to_runner(strategy.turn_text(a.name, rules)))
+        sys.exit(strategy.tick(root, now, rules, strategy.send_to_runner))
 
 
 def secret_run(argv: list[str]) -> None:
