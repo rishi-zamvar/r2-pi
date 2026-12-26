@@ -3,6 +3,7 @@ Description=R2 strategy runner, every 5 minutes on weekdays
 
 [Timer]
 OnCalendar=Mon..Fri *:0/5
+# Persistent makes the first tick after a boot happen promptly (a slot over 30 minutes late is still skipped).
 Persistent=true
 
 [Install]

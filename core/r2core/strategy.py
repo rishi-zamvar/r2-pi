@@ -78,6 +78,8 @@ def due(strategies: list[Path], now: datetime, last_runs: dict[str, str]) -> lis
                 continue
             try:
                 last = datetime.fromisoformat(last_runs[d.name])
+                if last.tzinfo is None:
+                    last = None
             except (KeyError, TypeError, ValueError):
                 last = None
             if last is None or last < slot:
@@ -156,8 +158,8 @@ def send_to_runner(text: str) -> int:
                     print(f"runner error: {ev['data']}", file=sys.stderr)
                 elif ev["type"] == "done":
                     result["done"] = True
-        except OSError as e:
-            print(f"runner unreachable: {e.__class__.__name__}", file=sys.stderr)
+        except Exception as e:  # log the class only: messages may carry values
+            print(f"runner failed: {e.__class__.__name__}", file=sys.stderr)
     asyncio.run(go())
     return 0 if result["done"] and not result["error"] else 1
 

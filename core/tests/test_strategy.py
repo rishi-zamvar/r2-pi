@@ -43,10 +43,34 @@ def test_weekend_skipped(tmp_path):
 
 
 def test_missed_slot_after_downtime_runs_once(tmp_path):
-    d = make(tmp_path, "a")
-    now = at(21, "16:00")  # both slots missed
+    d = make(tmp_path, "a", 'enabled = true\nrun_at = ["15:20", "15:30"]\n')
+    now = at(21, "15:40")  # both slots missed, both inside the window
     assert strategy.due([d], now, {}) == ["a"]
     assert strategy.due([d], now, {"a": now.isoformat()}) == []
+
+
+def test_slot_over_30_minutes_late_is_skipped(tmp_path):
+    d = make(tmp_path, "a")
+    assert strategy.due([d], at(21, "16:01"), {}) == []
+
+
+def test_naive_last_run_treated_as_missing(tmp_path):
+    d = make(tmp_path, "a")
+    assert strategy.due([d], at(21, "09:45"), {"a": "2026-12-20T09:45:00"}) == ["a"]
+
+
+def test_runner_exception_returns_1_and_next_strategy_still_runs(monkeypatch, tmp_path):
+    import r2core.gateway as gw
+    async def boom(text):
+        raise RuntimeError("bad")
+        yield
+    monkeypatch.setattr(gw, "runner_call", boom)
+    assert strategy.send_to_runner("x") == 1
+    make(tmp_path, "a")
+    make(tmp_path, "b")
+    sent = []
+    code = strategy.tick(tmp_path, at(21, "09:45"), "R", lambda t: sent.append(t) or 1)
+    assert len(sent) == 2 and code == 1
 
 
 def test_utc_now_is_converted_to_et(tmp_path):

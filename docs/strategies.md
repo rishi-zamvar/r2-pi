@@ -13,7 +13,7 @@ The folder belongs to the `claude` user, so run these as claude: `sudo -u claude
 
 `journal.md` is Claude's log. Each run it appends what it saw, did and why. Runs go straight to Claude, not through chat. Read them in `journal.md` and in Claude's own session log, where turns are prefixed `[strategy:<name>]`.
 
-A timer fires every 5 minutes on weekdays; `r2 strategy tick` runs whatever slot has come due. A slot missed while the Pi was off runs once when it is back, and several missed slots of one day run once. There is no holiday calendar: on a holiday the run finds the market closed. Strategies run one at a time.
+A timer fires every 5 minutes on weekdays; `r2 strategy tick` runs whatever slot has come due. A slot missed while the Pi was off runs once when it is back, if it is at most 30 minutes late; several missed slots of one day run once. A slot more than 30 minutes late is skipped, so a long outage skips that run. There is no holiday calendar: on a holiday the run finds the market closed. Strategies run one at a time.
 
 ## Enforced by code vs followed by Claude
 
