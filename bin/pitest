@@ -1,0 +1,7 @@
+#!/bin/sh
+# Sync the repo to the Pi and run pytest there. Usage: bin/pitest [pytest args]
+set -e
+cd "$(dirname "$0")/.."
+rsync -az --delete --exclude .git --exclude .superpowers --exclude assets --exclude '.venv' --exclude '__pycache__' \
+  -e "ssh -i $HOME/.ssh/r2_pi" ./ r2@r2.local:r2-pi/
+ssh -i "$HOME/.ssh/r2_pi" r2@r2.local "cd r2-pi/core && { test -x .venv/bin/pytest || { python3 -m venv .venv && .venv/bin/pip -q install -e '.[test]'; }; } && .venv/bin/pip -q install -e '.[test]' >/dev/null && .venv/bin/pytest $*"
