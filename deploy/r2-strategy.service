@@ -1,0 +1,20 @@
+[Unit]
+Description=R2 strategy runner (runs due strategies through the Claude runner)
+After=r2-runner.service
+Wants=r2-runner.service
+
+[Service]
+Type=oneshot
+# claude owns /srv/r2/work/strategies and is in r2sock, so it reaches the runner socket as is.
+User=claude
+Group=claude
+SupplementaryGroups=r2sock
+WorkingDirectory=/srv/r2/work
+Environment=HOME=/home/claude
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/r2/work
+PrivateTmp=yes
+# A tick can wait on a long Claude turn; the timer will not start a second one meanwhile.
+TimeoutStartSec=1800
+ExecStart=/opt/r2/venv/bin/r2 strategy tick

@@ -43,6 +43,7 @@ install -d -m 0750 -o claude -g claude /srv/r2/guardrail-inbox
 install -d -m 0700 -o root -g root /srv/r2/guardrail-applied
 # o+x only: vaultd (r2vault) must enter Claude's cwd to run `r2-secret run` commands there.
 install -d -m 0751 -o claude -g claude /srv/r2/work
+install -d -m 0750 -o claude -g claude /srv/r2/work/strategies
 # setgid: sockets get group r2sock; sticky: nobody can unlink another user's socket.
 T=$(mktemp)
 echo "d /run/r2 3770 root r2sock -" > "$T" && put "$T" /etc/tmpfiles.d/r2.conf 0644
@@ -115,13 +116,13 @@ echo "== nftables (table inet r2 only)"
 nft -f /etc/r2/r2.nft
 
 echo "== units"
-for u in r2-vaultd.service r2-proxy.service r2-runner.service r2-gateway.service r2-guardrail.path r2-guardrail.service; do
+for u in r2-vaultd.service r2-proxy.service r2-runner.service r2-gateway.service r2-guardrail.path r2-guardrail.service r2-strategy.service r2-strategy.timer; do
   put "$D/$u" "/etc/systemd/system/$u" 0644
 done
 systemctl daemon-reload
-systemctl enable -q r2-vaultd r2-proxy r2-runner r2-gateway r2-guardrail.path
+systemctl enable -q r2-vaultd r2-proxy r2-runner r2-gateway r2-guardrail.path r2-strategy.timer
 systemctl restart r2-vaultd r2-proxy r2-runner r2-gateway
-systemctl start r2-guardrail.path
+systemctl start r2-guardrail.path r2-strategy.timer
 echo "NOTICE: Robinhood MCP (owner, once): log in as claude with 'sudo -u claude -H claude', then /mcp > robinhood-trading > Authenticate."
 echo "  Then ask it to call get_trade_approval_setting. If customer_approval_required is on, every order also waits in the"
 echo "  Robinhood app; turn it off for the Agentic account if you want auto orders. The Agentic account balance is the hard cap."

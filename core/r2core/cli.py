@@ -1,14 +1,15 @@
-"""r2 chat | r2 vault add/list/rename/rm | r2 trading stop/resume | r2-secret run. Never prints a vault value."""
+"""r2 chat | r2 vault add/list/rename/rm | r2 trading stop/resume | r2 strategy new/list/run/tick | r2-secret run. Never prints a vault value."""
 import argparse
 import getpass
 import json
 import os
 import sys
 import urllib.request
+from datetime import datetime, timezone
 
 from pathlib import Path
 
-from . import trading
+from . import strategy, trading
 from .client import call
 
 
@@ -62,6 +63,25 @@ def trading_cmd(cmd: str) -> None:
         print("Trading resumed.")
 
 
+def strategy_cmd(a) -> None:
+    root = Path(os.environ.get("R2_STRATEGIES", strategy.ROOT))
+    if a.cmd == "new":
+        try:
+            print(f"Created {strategy.new(root, a.name)}. Write strategy.md, then set enabled = true in strategy.toml.")
+        except FileExistsError:
+            sys.exit(f"{a.name} already exists.")
+    elif a.cmd == "list":
+        for d in strategy.folders(root):
+            cfg = strategy.load(d)
+            print(f"{d.name}\t{'on' if cfg.get('enabled') else 'off'}\t{' '.join(cfg.get('run_at', []))}")
+    elif a.cmd == "run":
+        if not (root / a.name).is_dir():
+            sys.exit(f"No strategy {a.name}.")
+        strategy.send_to_runner(strategy.turn_text(a.name, strategy.read_rules()))
+    else:  # tick: the timer calls this
+        strategy.tick(root, datetime.now(timezone.utc), strategy.read_rules(), strategy.send_to_runner)
+
+
 def secret_run(argv: list[str]) -> None:
     p = argparse.ArgumentParser(prog="r2-secret run")
     p.add_argument("--env", action="append", default=[])
@@ -85,11 +105,18 @@ def main(argv=None) -> None:
     r.add_argument("new")
     v.add_parser("rm").add_argument("name")
     sub.add_parser("trading").add_argument("cmd", choices=["stop", "resume"])
+    st = sub.add_parser("strategy").add_subparsers(dest="cmd", required=True)
+    st.add_parser("new").add_argument("name")
+    st.add_parser("list")
+    st.add_parser("run").add_argument("name")
+    st.add_parser("tick")
     a = p.parse_args(argv)
     if a.top == "chat":
         chat()
     elif a.top == "trading":
         trading_cmd(a.cmd)
+    elif a.top == "strategy":
+        strategy_cmd(a)
     else:
         vault(a)
 
