@@ -27,6 +27,7 @@ def test_detects(text, kind):
     "call me at 401-555-0199", "order #112-3456789-1234567",
     "it costs $1,234.56", "card ending 4242", "4111 1111 1111 1112",  # fails Luhn
     "the code is clean", "PIN the poster up",
+    "token is refreshed-automatically",
 ])
 def test_ignores_lookalikes(text):
     assert detect(text) == []
@@ -57,3 +58,25 @@ def test_formatted_card(sep):
     c = fake_card()
     spaced = sep.join(c[i:i + 4] for i in range(0, 16, 4))
     assert [f.kind for f in detect(f"pay {spaced} now")] == ["card"]
+
+
+@pytest.mark.parametrize("text", ["482913", "1234", "order 482913 shipped"])
+def test_short_values_need_context_word(text):
+    assert detect(text) == []
+
+
+def test_short_value_too_far_from_context_word():
+    assert detect("cvv is written on the back of the card: 123") == []
+    assert detect("verification email was sent yesterday afternoon: 482913") == []
+
+
+@pytest.mark.parametrize("value", [
+    "9fceb02d0ae598e95dc970b74767f19372d61af8",
+    "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+])
+def test_hash_and_uuid_after_token_ignored(value):
+    assert detect(f"token={value}") == []
+
+
+def test_high_entropy_without_context_ignored():
+    assert detect("see aB3xK9mQ2zL7vR4tY8wN1pC6 for details") == []
