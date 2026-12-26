@@ -28,6 +28,9 @@ def test_detects(text, kind):
     "it costs $1,234.56", "card ending 4242", "4111 1111 1111 1112",  # fails Luhn
     "the code is clean", "PIN the poster up",
     "token is refreshed-automatically",
+    "token is refreshed-automatically.",
+    "token is refreshed-automatically, then",
+    "token is refreshed-automatically; ok",
 ])
 def test_ignores_lookalikes(text):
     assert detect(text) == []
