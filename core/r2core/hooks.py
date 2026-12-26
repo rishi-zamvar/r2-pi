@@ -10,8 +10,14 @@ import stat
 import sys
 import tempfile
 
-from .approvals import ask
-from .client import VaultUnavailable, call
+try:
+    from .approvals import ask
+    from .client import VaultUnavailable, call
+    _BROKEN = False
+except Exception:  # main() then denies every pre call
+    ask = call = None
+    VaultUnavailable = Exception
+    _BROKEN = True
 
 WORK = "/srv/r2/work"
 HIDDEN = "[R2: output hidden, vault unavailable]"
@@ -20,11 +26,13 @@ USE_EDIT = "Use Write or Edit for files with secrets."
 READ_TOOLS = {"Read", "Grep", "Glob"}
 # Fields that carry content. On a failure these are hidden; every other field keeps its value so the shape stays valid.
 CONTENT_KEYS = {"stdout", "stderr", "content", "text", "filenames", "output", "result", "matches", "lines", "diff", "patch",
-                "error", "message", "originalFile", "oldString", "newString", "source", "new_source", "data"}
+                "error", "message", "originalFile", "oldString", "newString", "source", "new_source", "data", "structuredContent",
+                "results", "returnCodeInterpretation"}
 MCP_SIDE_EFFECT = re.compile(r"mcp__.*__(send|buy|purchase|place|order|delete|cancel|post).*")
-PKG = re.compile(r"\b(apt|apt-get|pip3?|npm|yarn|pnpm)\s+(\S+\s+)*?(install|i|add|ci|remove|purge|uninstall)\b")
-GIT_PUSH = re.compile(r"\bgit\b[^;&|\n]*\bpush\b")
-SEGMENT = re.compile(r"[;&|\n]+")
+PKG_MANAGERS = {"apt", "apt-get", "pip", "pip3", "npm", "yarn", "pnpm", "uv"}
+PKG_VERBS = {"install", "i", "add", "ci", "remove", "purge", "uninstall"}
+WRAPPERS = {"sudo", "env", "command", "time", "nohup", "exec", "nice", "doas"}
+SHELLS = {"sh", "bash", "zsh", "dash"}
 
 
 def _exempt(data: dict) -> bool:
@@ -51,13 +59,13 @@ def _map_strings(x, f):
 
 
 def _hide(x, under=False):
-    """Replace content fields with HIDDEN, keep the rest."""
+    """Replace content fields with HIDDEN, keep the rest. Type tags (keys ending in "type") are always kept."""
     if isinstance(x, str):
         return HIDDEN if under and x else x
     if isinstance(x, list):
         return [_hide(i, under) for i in x]
     if isinstance(x, dict):
-        return {k: _hide(v, under or k in CONTENT_KEYS) for k, v in x.items()}
+        return {k: x[k] if k.lower().endswith("type") else _hide(x[k], under or k in CONTENT_KEYS) for k in x}
     return x
 
 
@@ -86,33 +94,81 @@ def _decide(decision: str, reason: str) -> dict:
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision, "permissionDecisionReason": reason}}
 
 
-def _outside_work(arg: str, cwd: str) -> bool:
-    if "$" in arg or "`" in arg:
+def _outside_work(arg: str, cwd: str | None) -> bool:
+    """True if arg is not strictly inside the work folder (or cwd is unknown)."""
+    if cwd is None or "$" in arg or "`" in arg:
         return True
-    p = os.path.normpath(os.path.join(cwd, os.path.expanduser(arg)))
-    return p != WORK and not p.startswith(WORK + "/")
+    return not os.path.normpath(os.path.join(cwd, os.path.expanduser(arg))).startswith(WORK + "/")
 
 
-def _risky_segment(seg: str, cwd: str) -> bool:
-    if not re.search(r"\b(rm|find)\b", seg):
-        return False
+def _segments(cmd: str) -> list[list[str]]:
+    """Split a command into token lists at ; & | ( ) < > and newlines. Quotes are respected. Raises ValueError."""
+    lex = shlex.shlex(cmd.replace("\n", ";"), posix=True, punctuation_chars=True)
+    lex.whitespace_split = True
+    segs, cur = [], []
+    for t in lex:
+        if all(c in ";&|()<>" for c in t):
+            segs.append(cur)
+            cur = []
+        else:
+            cur.append(t)
+    return segs + [cur]
+
+
+def _new_cwd(toks: list[str], cwd: str | None) -> str | None:
+    """Directory after a cd/pushd segment; None if it can't be worked out."""
+    arg = toks[1] if len(toks) > 1 else "~"
+    if cwd is None or arg.startswith("-") or "$" in arg or "`" in arg or (arg.startswith("~") and not arg.startswith(("~/",)) and arg != "~"):
+        return None
+    return os.path.normpath(os.path.join(cwd, os.path.expanduser(arg)))
+
+
+def _risky(cmd: str, cwd: str | None) -> bool:
     try:
-        toks = shlex.split(seg)
+        segs = _segments(cmd)
     except ValueError:
         return True
-    names = [os.path.basename(t) for t in toks]
-    if "rm" in names:
-        if "xargs" in names:
-            return True  # paths come from stdin
-        return any(_outside_work(a, cwd) for a in toks[names.index("rm") + 1:] if not a.startswith("-"))
-    if "find" in names and "-delete" in toks:
-        rest = toks[names.index("find") + 1:]
-        starts = []
-        for t in rest:
-            if t.startswith(("-", "(", "!")):
-                break
-            starts.append(t)
-        return any(_outside_work(a, cwd) for a in starts or ["."])
+    for toks in segs:
+        toks = [t for t in toks if t != "{"]
+        names = [os.path.basename(t) for t in toks]
+        if not toks:
+            continue
+        if names[0] in ("cd", "pushd", "popd"):
+            cwd = None if names[0] == "popd" else _new_cwd(toks, cwd)
+            continue
+        # command word: skip VAR=x and wrappers like sudo
+        i = 0
+        while i < len(toks) and (re.match(r"\w+=", toks[i]) or names[i] in WRAPPERS or (i and toks[i].startswith("-") and names[i - 1] in WRAPPERS)):
+            i += 1
+        w, rest = (names[i], toks[i + 1:]) if i < len(toks) else ("", [])
+        if w in SHELLS and "-c" in rest and rest.index("-c") + 1 < len(rest) and _risky(rest[rest.index("-c") + 1], cwd):
+            return True
+        if w == "git":
+            args, j = [], 0
+            while j < len(rest):
+                if rest[j] in ("-C", "-c", "--git-dir", "--work-tree"):
+                    j += 1
+                elif not rest[j].startswith("-"):
+                    args.append(rest[j])
+                j += 1
+            if args[:1] == ["push"]:
+                return True
+        if w in PKG_MANAGERS or (w.startswith("python") and "-m" in rest and rest[rest.index("-m") + 1:][:1] in (["pip"], ["pip3"])):
+            if PKG_VERBS & set(rest):
+                return True
+        if "rm" in names:
+            if "xargs" in names or "find" in names:
+                return True  # paths come from stdin or -exec
+            if any(_outside_work(a, cwd) for a in toks[names.index("rm") + 1:] if not a.startswith("-")):
+                return True
+        elif "find" in names and "-delete" in toks:
+            starts = []
+            for t in toks[names.index("find") + 1:]:
+                if t.startswith(("-", "(", "!")):
+                    break
+                starts.append(t)
+            if any(_outside_work(a, cwd) for a in starts or ["."]):
+                return True
     return False
 
 
@@ -121,8 +177,7 @@ def _is_side_effect(data: dict) -> str | None:
     if MCP_SIDE_EFFECT.fullmatch(name):
         return f"Run {name}"
     cmd = ti.get("command", "") if name == "Bash" else ""
-    cwd = data.get("cwd") or WORK
-    if GIT_PUSH.search(cmd) or PKG.search(cmd) or re.search(r"(\$\(|`)[^)`]*\brm\b", cmd) or any(_risky_segment(s, cwd) for s in SEGMENT.split(cmd)):
+    if re.search(r"`[^`]*\brm\b", cmd) or _risky(cmd, data.get("cwd") or WORK):
         return f"Run: {cmd}"
     return None
 
@@ -142,7 +197,7 @@ def _write(path: str, text: str) -> None:
     mode = stat.S_IMODE(os.stat(path).st_mode) if os.path.exists(path) else 0o600
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
     try:
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
         os.chmod(tmp, mode)
         os.replace(tmp, path)
@@ -167,7 +222,7 @@ def _restore_to_disk(data: dict) -> dict | None:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         _write(path, new)
     else:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             body = f.read()
         if old not in body:
             return _decide("deny", "Edit failed: old_string not found.")
@@ -193,13 +248,25 @@ def pre(data: dict) -> dict | None:
     return _decide("allow", "Approved by owner.") if ok else _decide("deny", "Not approved by owner.")
 
 
+def _crash_hide(data) -> dict | None:
+    try:
+        resp = data["tool_response"]
+        return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "updatedToolOutput": _hide(resp, isinstance(resp, str))}}
+    except Exception:
+        return None
+
+
 def main(argv: list[str]) -> None:
     """Never exit non-zero: exit 1 would let the tool call go ahead."""
     mode = argv[0] if argv else "pre"
+    data = None
     try:
-        out = {"post": post, "pre": pre}[mode](json.load(sys.stdin))
+        data = json.load(sys.stdin)
+        if _BROKEN and mode != "post":
+            raise RuntimeError("broken import")
+        out = {"post": post, "pre": pre}[mode](data)
     except Exception:
-        out = _decide("deny", "R2 hook error.") if mode != "post" else None
+        out = _crash_hide(data) if mode == "post" else _decide("deny", "R2 hook error.")
     if out is not None:
         print(json.dumps(out, ensure_ascii=False))
 

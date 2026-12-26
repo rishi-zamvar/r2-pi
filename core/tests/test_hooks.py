@@ -146,7 +146,10 @@ def test_pre_write_vault_down_denies(down, work):
 
 @pytest.mark.parametrize("cmd", ["git push origin main", "cd x && rm -rf /etc/foo", "rm a ../b", "pip install requests", "sudo apt-get install x", "npm uninstall y",
     "rm -rf ~", 'rm -rf "/etc"', "rm -rf '/home/claude'", "rm -rf $HOME", "echo /etc | xargs rm -rf", "find / -delete",
-    "pip3 install x", "npm i x", "npm add x", "yarn add x", "apt purge x", "git -C /x push", "python -m pip install x", "rm 'unterminated"])
+    "pip3 install x", "npm i x", "npm add x", "yarn add x", "apt purge x", "git -C /x push", "python -m pip install x", "rm 'unterminated",
+    "cd /tmp && rm -rf foo", "cd .. && rm -rf work", "cd $X && rm a", "cd - && rm a", "cd ~bob && rm a", "pushd /tmp; rm a", "rm -rf .",
+    "sh -c 'rm -rf /etc'", 'bash -c "cd / && rm -rf x"', "(rm -rf /etc)", "{ rm -rf /etc; }", "echo $(rm -rf /etc)",
+    "cd /tmp; find . -delete", "(cd /tmp && rm a)", "uv pip install x"])
 def test_pre_side_effect_asks(asked, cmd):
     asked["answer"] = True
     assert decision(pre(tool_name="Bash", tool_input={"command": cmd}, cwd="/srv/r2/work"))[0] == "allow"
@@ -166,7 +169,9 @@ def test_pre_ask_error_denies(asked):
     assert decision(pre(tool_name="Bash", tool_input={"command": "git push"}))[0] == "deny"
 
 
-@pytest.mark.parametrize("cmd", ["ls -la", "rm /srv/r2/work/tmp/x", "rm -f out.txt", "git status", "pip list"])
+@pytest.mark.parametrize("cmd", ["ls -la", "rm /srv/r2/work/tmp/x", "rm -f out.txt", "git status", "pip list", "pip list | grep i",
+    "npm test && echo install", "git log --grep push", 'git commit -m "use pip to install deps"', "cd /srv/r2/work/sub && rm -rf x",
+    "cd sub && rm x", 'echo "a; rm -rf /etc"'])
 def test_pre_plain_command_allowed_without_ask(asked, cmd):
     assert pre(tool_name="Bash", tool_input={"command": cmd}, cwd="/srv/r2/work") is None
     assert asked["actions"] == []
@@ -297,3 +302,45 @@ def test_exempt_boundary(vault, monkeypatch, path, exempt):
     monkeypatch.setenv("R2_SCRUB_EXEMPT", "/x/fixtures")
     out = post(tool_name="Read", tool_input={"file_path": path}, tool_response=REAL)
     assert (out is None) == exempt
+
+
+# re-review fixes
+def test_post_crash_in_main_still_hides():
+    for tin in ({"file_path": 5}, "x"):
+        d = {"tool_name": "Read", "tool_input": tin, "tool_response": {"type": "text", "file": {"filePath": "/a", "content": REAL}}}
+        r = run("post", json.dumps(d))
+        assert r.returncode == 0
+        assert json.loads(r.stdout)["hookSpecificOutput"]["updatedToolOutput"] == {"type": "text", "file": {"filePath": "/a", "content": HIDDEN}}
+
+
+def test_hide_keeps_type_tags():
+    blocks = [{"type": "text", "text": REAL}]
+    assert hooks._hide({"content": blocks, "structuredContent": {"a": REAL, "type": "x"}, "isError": False}) == {
+        "content": [{"type": "text", "text": HIDDEN}], "structuredContent": {"a": HIDDEN, "type": "x"}, "isError": False}
+    assert hooks._hide({"status": "completed", "content": blocks, "totalTokens": 3}) == {
+        "status": "completed", "content": [{"type": "text", "text": HIDDEN}], "totalTokens": 3}
+    img = {"content": [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": REAL}}]}
+    assert hooks._hide(img)["content"][0]["source"] == {"type": "base64", "media_type": "image/png", "data": HIDDEN}
+
+
+def test_hide_more_content_keys():
+    assert hooks._hide({"results": [REAL], "returnCodeInterpretation": REAL, "durationMs": 1}) == {
+        "results": [HIDDEN], "returnCodeInterpretation": HIDDEN, "durationMs": 1}
+
+
+def broken_import(mode, stdin):
+    code = "import sys, runpy; sys.modules['r2core.approvals'] = None; runpy.run_module('r2core.hooks', run_name='__main__')"
+    return subprocess.run([sys.executable, "-c", code, mode], input=stdin, capture_output=True, text=True)
+
+
+def test_broken_import_pre_denies_post_exits_zero():
+    r = broken_import("pre", "{}")
+    assert r.returncode == 0 and decision(json.loads(r.stdout))[0] == "deny"
+    assert broken_import("post", json.dumps({"tool_name": "Bash", "tool_response": REAL})).returncode == 0
+
+
+def test_non_ascii_file_roundtrip(vault, work):
+    f = work / "u"
+    f.write_text("héllo ⟦x⟧ " + REAL, encoding="utf-8")
+    out = pre(tool_name="Edit", tool_input={"file_path": str(f), "old_string": "héllo", "new_string": "⟦API_KEY_1⟧"})
+    assert decision(out) == ("deny", SAVED) and f.read_text(encoding="utf-8") == REAL + " ⟦x⟧ " + REAL
