@@ -38,9 +38,20 @@ class _Snapshot:
         return hashlib.sha256(value.encode()).hexdigest() in self._allow
 
 
-def _is_base64(data) -> bool:
+_MAGIC = {
+    "image/png": lambda d: d.startswith(b"\x89PNG\r\n\x1a\n"),
+    "image/jpeg": lambda d: d.startswith(b"\xff\xd8\xff"),
+    "image/gif": lambda d: d.startswith(b"GIF8"),
+    "image/webp": lambda d: d[:4] == b"RIFF" and d[8:12] == b"WEBP",
+    "application/pdf": lambda d: d.startswith(b"%PDF-"),
+}
+
+
+def _is_binary_file(src: dict) -> bool:
+    """True only for real base64 file data: it must decode and start with its media type's magic number."""
+    check = _MAGIC.get(src.get("media_type"))
     try:
-        return isinstance(data, str) and base64.b64decode(data, validate=True) is not None
+        return bool(check and isinstance(src.get("data"), str) and check(base64.b64decode(src["data"], validate=True)))
     except ValueError:
         return False
 
@@ -57,7 +68,7 @@ def _strings(node, out: list[str]) -> None:
         t = node.get("type")
         for k, v in node.items():
             out.append(k)
-            b64 = k == "source" and t in ("image", "document") and isinstance(v, dict) and v.get("type") == "base64" and _is_base64(v.get("data"))
+            b64 = k == "source" and t in ("image", "document") and isinstance(v, dict) and v.get("type") == "base64" and _is_binary_file(v)
             if b64:  # a known gap: binary data is not scanned, the rest of the block is
                 _strings({a: b for a, b in v.items() if a != "data"}, out)
             else:

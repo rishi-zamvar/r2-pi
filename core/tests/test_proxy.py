@@ -224,13 +224,40 @@ async def test_clean_gzip_request_forwarded(rig):
 
 
 def test_client_call_timeout_kwarg(monkeypatch):
-    import socket, tempfile
+    import shutil, socket, tempfile
     from r2core import client
-    sock = tempfile.mkdtemp(dir="/tmp") + "/s"
+    d = tempfile.mkdtemp(dir="/tmp")  # unix socket paths must stay short
     srv = socket.socket(socket.AF_UNIX)
-    srv.bind(sock)
-    srv.listen()
-    monkeypatch.setenv("R2_VAULT_SOCK", sock)
-    with pytest.raises(client.VaultUnavailable):  # server never answers
-        client.call("block", timeout=0.2)
-    srv.close()
+    try:
+        srv.bind(d + "/s")
+        srv.listen()
+        monkeypatch.setenv("R2_VAULT_SOCK", d + "/s")
+        with pytest.raises(client.VaultUnavailable):  # server never answers
+            client.call("block", timeout=0.2)
+    finally:
+        srv.close()
+        shutil.rmtree(d)
+
+
+AWS = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"  # 40 chars, valid base64
+
+
+def _fake_image(data, media="image/png"):
+    return {"type": "image", "source": {"type": "base64", "media_type": media, "data": data}}
+
+
+async def test_base64_looking_key_in_fake_image_blocked(rig, vault):
+    cli, seen, _, _ = rig
+    vault.add("api_key", AWS, "t")
+    use = {"type": "tool_use", "id": "x", "name": "n", "input": _fake_image(AWS)}
+    assert (await cli.post("/v1/messages", data=msg([use]))).status == 403
+    assert (await cli.post("/v1/messages", data=msg("hi", metadata=_fake_image(AWS)))).status == 403
+    assert not seen
+
+
+async def test_real_png_still_forwarded(rig, vault):
+    import base64
+    cli, seen, _, _ = rig
+    vault.add("api_key", AWS, "t")
+    png = base64.b64encode(b"\x89PNG\r\n\x1a\n" + bytes(range(64))).decode()
+    assert (await cli.post("/v1/messages", data=msg([_fake_image(png)]))).status == 200 and seen
