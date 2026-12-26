@@ -35,6 +35,8 @@ def vault(args) -> None:
         for name, kind in call("list")["entries"]:
             print(f"{name}\t{kind}")
     elif args.cmd == "add":
+        if not sys.stdin.isatty():
+            sys.exit("r2 vault add needs a terminal.")
         value = getpass.getpass(f"Value for {args.name} (hidden): ")
         print(call("command", text=f"/vault {args.name} {value}")["reply"])
     elif args.cmd == "rename":

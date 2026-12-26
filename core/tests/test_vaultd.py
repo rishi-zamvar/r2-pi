@@ -25,6 +25,7 @@ def srv(tmp_path, monkeypatch):
     sock = os.path.join(short, "v.sock")
     monkeypatch.setenv("R2_VAULT_SOCK", sock)
     monkeypatch.setenv("R2_FILL_UIDS", str(os.getuid()))
+    monkeypatch.setenv("R2_OWNER_UIDS", str(os.getuid()))
     monkeypatch.setenv("R2_RUN_AS", "[]")
     loop = asyncio.new_event_loop()
     ready = threading.Event()
@@ -165,3 +166,22 @@ def test_rename_and_remove_ops(srv):
         client.call("rename", old="MISSING", new="NEW_ONE")  # never overwrite
     client.call("remove", name="NEW_ONE")
     assert client.call("list")["entries"] == []
+
+
+def test_rename_refuses_value_like_new_name(srv):
+    client.call("command", text="/vault OLD_ONE abc123xyz789")
+    with pytest.raises(client.VaultUnavailable):
+        client.call("rename", old="OLD_ONE", new="hunter2 secret")
+    assert client.call("list")["entries"] == [["OLD_ONE", "secret"]]
+
+
+@pytest.mark.parametrize("uid_env", ["", "0"])
+def test_owner_ops_denied_for_other_uids(srv, monkeypatch, uid_env):
+    client.call("command", text="/vault KEEP_ME abc123xyz789")
+    monkeypatch.setenv("R2_OWNER_UIDS", uid_env)  # empty = deny; 0 is not us
+    for op, f in [("rename", {"old": "KEEP_ME", "new": "OTHER"}), ("remove", {"name": "KEEP_ME"}),
+                  ("command", {"text": "/notsecret KEEP_ME"})]:
+        with pytest.raises(client.VaultUnavailable):
+            client.call(op, **f)
+    monkeypatch.setenv("R2_OWNER_UIDS", str(os.getuid()))
+    assert client.call("list")["entries"] == [["KEEP_ME", "secret"]]

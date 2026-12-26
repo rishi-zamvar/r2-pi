@@ -5,6 +5,7 @@ from aiohttp import web
 
 from conftest import fake_key
 from r2core import gateway
+from r2core import runner as runner_mod
 from r2core.client import VaultUnavailable
 
 
@@ -109,3 +110,62 @@ async def test_vault_down_blocks_message(aiohttp_client, monkeypatch):
     c = await aiohttp_client(gateway.make_app(runner))
     ev = await events(await c.post("/chat", json={"text": "hi"}))
     assert ev[0][0] == "error" and ev[-1][0] == "done"
+
+
+async def test_runner_error_event_falls_back_to_ollama(aiohttp_client, vault, ollama):
+    seen, url = ollama
+
+    async def runner(text):
+        yield {"type": "error", "data": "Claude returned an error."}
+        yield {"type": "done", "data": None}
+
+    c = await aiohttp_client(gateway.make_app(runner, ollama_url=url))
+    ev = await events(await c.post("/chat", json={"text": "hi"}))
+    assert [n for n, _ in ev] == ["scrubbed", "offline", "text", "done"] and len(seen) == 1
+
+
+async def test_secret_blocked_error_does_not_fall_back(aiohttp_client, vault, ollama):
+    seen, url = ollama
+
+    async def runner(text):
+        yield {"type": "error", "data": runner_mod.BLOCKED}
+        yield {"type": "done", "data": None}
+
+    c = await aiohttp_client(gateway.make_app(runner, ollama_url=url))
+    ev = await events(await c.post("/chat", json={"text": "hi"}))
+    assert [n for n, _ in ev] == ["scrubbed", "error", "done"] and not seen
+
+
+async def test_runner_raises_midstream(aiohttp_client, vault):
+    async def runner(text):
+        yield {"type": "text", "data": "part"}
+        raise ValueError("boom")
+
+    app = gateway.make_app(runner)
+    c = await aiohttp_client(app)
+    ev = await events(await c.post("/chat", json={"text": "hi"}))
+    assert [n for n, _ in ev] == ["scrubbed", "text", "error", "done"]
+
+
+async def test_runner_closes_without_done(aiohttp_client, vault, ollama):
+    seen, url = ollama
+    calls = []
+
+    async def runner(text):
+        calls.append(text)
+        if len(calls) == 1:
+            yield {"type": "text", "data": "part"}  # stream just ends
+        else:
+            yield {"type": "done", "data": None}
+
+    c = await aiohttp_client(gateway.make_app(runner, ollama_url=url))
+    ev = await events(await c.post("/chat", json={"text": "one"}))
+    assert [n for n, _ in ev][-2:] == ["error", "done"]
+    await events(await c.post("/chat", json={"text": "two"}))
+    # failed turn left nothing behind in history
+    async def down(text):
+        raise ConnectionRefusedError
+        yield
+    c2 = await aiohttp_client(gateway.make_app(down, ollama_url=url))
+    await events(await c2.post("/chat", json={"text": "x"}))
+    assert seen[-1]["messages"] == [{"role": "user", "content": "x"}]

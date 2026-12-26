@@ -9,7 +9,7 @@ from .vault import Vault
 
 PLACEHOLDER = re.compile(r"⟦([A-Z0-9_]+)⟧")
 _CONTEXT = r"(?:cvv|cvc|pin|code|otp|verification)"
-_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
+NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 _VAULT_TYPE = {"iban": "bank_account"}  # detector kind -> vault type; others as-is
 
 
@@ -96,7 +96,7 @@ def handle_command(text: str, vault: Vault) -> str | None:
         if len(parts) < 3:
             return "Usage: /vault NAME VALUE"
         name, value = parts[1], parts[2]
-        if not _NAME.fullmatch(name):
+        if not NAME.fullmatch(name):
             return "Name must be capitals, digits and underscores."
         if name in vault.items():
             return f"{name} already exists."

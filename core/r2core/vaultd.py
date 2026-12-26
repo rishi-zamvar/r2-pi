@@ -13,7 +13,7 @@ import sys
 import time
 from pathlib import Path
 
-from .scrubber import PLACEHOLDER, contains_secret, handle_command, restore, scrub
+from .scrubber import NAME, PLACEHOLDER, contains_secret, handle_command, restore, scrub
 from .vault import Vault
 
 _NAME = re.compile(r"[A-Z][A-Z0-9_]*")
@@ -51,6 +51,11 @@ class Daemon:
 
     async def handle(self, req: dict, uid: int) -> dict:
         v, op = self.vault, req.get("op")
+        if op in ("rename", "remove", "command"):  # only the owner edits the vault
+            owners = [int(u) for u in os.environ.get("R2_OWNER_UIDS", "").split(",") if u.strip()]
+            if uid not in owners:
+                self.log(op + "_denied", uid)
+                raise PermissionError
         if op == "scrub":
             text, names = scrub(req["text"], v, req.get("source", ""), req.get("autostore", True))
             if names:
@@ -71,7 +76,7 @@ class Daemon:
         if op == "list":
             return {"entries": [list(e) for e in v.names()]}
         if op == "rename":
-            if req["old"] not in v.items() or req["new"] in v.items():
+            if not NAME.fullmatch(req["new"]) or req["old"] not in v.items() or req["new"] in v.items():
                 raise ValueError("bad rename")
             v.rename(req["old"], req["new"])
             self.log(op, uid, [req["old"], req["new"]])
@@ -119,7 +124,11 @@ class Daemon:
 
 async def serve(vault: Vault, sock: str, audit: Path):
     Path(sock).unlink(missing_ok=True)
-    server = await asyncio.start_unix_server(Daemon(vault, audit).connection, sock, limit=16 * 1024 * 1024)
+    old = os.umask(0o117)  # socket is never briefly more open than 0660
+    try:
+        server = await asyncio.start_unix_server(Daemon(vault, audit).connection, sock, limit=16 * 1024 * 1024)
+    finally:
+        os.umask(old)
     os.chmod(sock, 0o660)
     return server
 

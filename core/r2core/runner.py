@@ -4,6 +4,7 @@ import json
 import os
 
 SESSION = "/srv/r2/work/.r2-session"
+SYSTEM = "/etc/r2/guardrails/system.md"
 WORK = "/srv/r2/work"
 BLOCKED = "A secret reached Claude's context. Start a new session with /new."
 
@@ -27,6 +28,19 @@ def _read(path: str):
         return None
 
 
+def options_kwargs() -> dict:
+    """ClaudeAgentOptions fields. Raises FileNotFoundError if system.md is missing."""
+    with open(SYSTEM) as f:
+        system = f.read()
+    return dict(
+        cwd=WORK,
+        system_prompt={"type": "preset", "preset": "claude_code", "append": system},
+        resume=_read(SESSION),
+        env={"ANTHROPIC_BASE_URL": os.environ.get("R2_PROXY_URL", "http://127.0.0.1:8899")},
+        setting_sources=[],  # writable project/local settings must not override the proxy URL
+        permission_mode="bypassPermissions")  # gating is the root-owned hooks and managed deny rules
+
+
 async def run_turn(text: str):
     """Yield {"type","data"} events for one message."""
     if text == "/new":
@@ -34,15 +48,16 @@ async def run_turn(text: str):
         yield {"type": "text", "data": "New session started."}
         yield {"type": "done", "data": None}
         return
+    try:
+        kw = options_kwargs()
+    except OSError:  # no standing instructions: refuse the turn
+        yield {"type": "error", "data": "Standing instructions missing; turn refused."}
+        yield {"type": "done", "data": None}
+        return
     # imported here so the gateway and CLI don't need the SDK
     from claude_agent_sdk import (AssistantMessage, ClaudeAgentOptions, ClaudeSDKClient, ResultMessage, TextBlock,
                                   ToolUseBlock)
-    opts = ClaudeAgentOptions(
-        cwd=WORK,
-        system_prompt={"type": "preset", "preset": "claude_code",
-                       "append": _read("/etc/r2/guardrails/system.md") or ""},
-        resume=_read(SESSION),
-        env={"ANTHROPIC_BASE_URL": os.environ.get("R2_PROXY_URL", "http://127.0.0.1:8899")})
+    opts = ClaudeAgentOptions(**kw)
     async with ClaudeSDKClient(options=opts) as c:
         await c.query(text)
         async for m in c.receive_response():
@@ -84,7 +99,11 @@ async def _main():
     path = os.environ.get("R2_RUNNER_SOCK", "/run/r2/runner.sock")
     if os.path.exists(path):
         os.remove(path)
-    server = await asyncio.start_unix_server(connection, path)
+    old = os.umask(0o117)  # socket is never briefly more open than 0660
+    try:
+        server = await asyncio.start_unix_server(connection, path)
+    finally:
+        os.umask(old)
     os.chmod(path, 0o660)
     async with server:
         await server.serve_forever()

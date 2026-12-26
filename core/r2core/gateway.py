@@ -6,6 +6,7 @@ import os
 import aiohttp
 from aiohttp import web
 
+from .runner import BLOCKED
 from .client import VaultUnavailable, call
 
 OLLAMA_MODEL = "gemma4:e2b"
@@ -42,6 +43,7 @@ def make_app(runner_call=runner_call, ollama_url="http://127.0.0.1:11434") -> we
         async def send(event: str, data=None):
             await resp.write(f"event: {event}\ndata: {json.dumps(data)}\n\n".encode())
 
+        mark = len(history)
         try:
             reply = (await asyncio.to_thread(call, "command", text=text))["reply"]
             if reply is not None:
@@ -50,6 +52,9 @@ def make_app(runner_call=runner_call, ollama_url="http://127.0.0.1:11434") -> we
                 await turn(text, send)
         except VaultUnavailable:
             await send("error", "Vault unavailable; message not sent.")
+        except Exception:  # fixed text: exceptions may carry values
+            del history[mark:]  # drop the dangling turn
+            await send("error", "Gateway error; message not completed.")
         await send("done")
         return resp
 
@@ -63,14 +68,19 @@ def make_app(runner_call=runner_call, ollama_url="http://127.0.0.1:11434") -> we
         r = await asyncio.to_thread(call, "scrub", text=text, source="owner", autostore=True)
         await send("scrubbed", r["names"])
         history.append({"role": "user", "content": r["text"]})
-        said = []
+        said, finished = [], False
         try:
             async for ev in runner_call(r["text"]):
                 if ev["type"] == "done":
+                    finished = True
                     break
+                if ev["type"] == "error" and ev["data"] != BLOCKED:
+                    raise ConnectionError(ev["data"])  # Claude failed: use the local model
                 if ev["type"] == "text":
                     said.append(ev["data"])
                 await send(ev["type"], ev["data"])
+            if not finished:
+                raise RuntimeError("runner stream ended early")
         except OSError:  # runner or Claude unreachable
             await send("offline")
             try:

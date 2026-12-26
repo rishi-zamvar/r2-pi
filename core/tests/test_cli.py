@@ -12,6 +12,7 @@ def test_cli_vault_list_shows_no_values(monkeypatch, capsys):
 
 def test_vault_add_reads_value_without_argv(monkeypatch, capsys):
     sent = []
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr(cli.getpass, "getpass", lambda prompt: "abc123xyz789")
     monkeypatch.setattr(cli, "call", lambda op, **f: sent.append((op, f)) or {"reply": "Stored as ⟦X⟧."})
     cli.main(["vault", "add", "X"])
@@ -35,3 +36,10 @@ def test_secret_run_sends_env_names_and_prints_scrubbed_output(monkeypatch, caps
     assert e.value.code == 3
     assert sent[0][0] == "run" and sent[0][1]["env"] == ["X", "Y"] and sent[0][1]["argv"] == ["echo", "hi"]
     assert capsys.readouterr().out == "done ⟦X⟧\n"
+
+
+def test_vault_add_refuses_without_tty(monkeypatch):
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: False)
+    monkeypatch.setattr(cli, "call", lambda *a, **f: pytest.fail("must not send"))
+    with pytest.raises(SystemExit):
+        cli.main(["vault", "add", "X"])
