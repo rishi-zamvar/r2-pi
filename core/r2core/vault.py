@@ -36,8 +36,21 @@ class Vault:
     def _save(self, data: dict) -> None:
         blob = pyrage.encrypt(json.dumps(data).encode(), [self._id.to_public()])
         tmp = self.file.with_suffix(".tmp")
-        tmp.write_bytes(blob)
-        os.replace(tmp, self.file)
+        try:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "wb") as f:
+                f.write(blob)
+                f.flush()
+                os.fsync(f.fileno())  # survive a power cut on the SD card
+            os.replace(tmp, self.file)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+        dfd = os.open(self.file.parent, os.O_RDONLY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
 
     def add(self, type: str, value: str, source: str, name: str | None = None) -> str:
         data = self._load()

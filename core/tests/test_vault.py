@@ -68,3 +68,8 @@ def test_bad_identity_raises_VaultError(paths, tmp_path):
     other.write_text(str(x25519.Identity.generate()))
     with pytest.raises(VaultError):
         Vault(paths[0], other).names()
+
+
+def test_file_is_owner_only(paths):
+    Vault(*paths).add("card", "val", "chat")
+    assert (paths[0] / "vault.age").stat().st_mode & 0o077 == 0
