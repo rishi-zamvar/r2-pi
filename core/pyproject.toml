@@ -22,3 +22,5 @@ packages = ["r2core"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+addopts = "-m 'not pi'"
+markers = ["pi: on-device checks, run as root on the Pi"]

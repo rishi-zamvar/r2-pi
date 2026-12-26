@@ -1,0 +1,18 @@
+[Unit]
+Description=R2 egress proxy to the Anthropic API
+After=network-online.target r2-vaultd.service
+Wants=network-online.target
+
+[Service]
+User=r2vault
+Group=r2vault
+SupplementaryGroups=r2sock
+Environment=R2_VAULT_DIR=/srv/r2/vault
+Environment=R2_VAULT_IDENTITY=/srv/r2/vault/identity.txt
+EnvironmentFile=-/etc/r2/r2.env
+ExecStart=/opt/r2/venv/bin/python -I -m r2core.proxy
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

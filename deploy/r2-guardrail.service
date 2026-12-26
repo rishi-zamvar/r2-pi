@@ -1,0 +1,16 @@
+[Unit]
+Description=Apply guardrail patches (owner approves each one)
+
+[Service]
+Type=oneshot
+User=root
+EnvironmentFile=-/etc/r2/r2.env
+# Each file is moved out of Claude's reach before use; symlinks and other non-files are discarded.
+ExecStart=/bin/sh -c 'mkdir -p -m 0700 /var/lib/r2/guardrail; \
+  for f in /srv/r2/guardrail-inbox/* /srv/r2/guardrail-inbox/.[!.]*; do \
+    [ -e "$f" ] || [ -L "$f" ] || continue; \
+    if [ -L "$f" ] || [ ! -f "$f" ]; then rm -rf -- "$f"; continue; fi; \
+    p=/var/lib/r2/guardrail/$(date +%%s)-$(basename "$f"); mv -- "$f" "$p"; chown root:root "$p"; \
+    /opt/r2/venv/bin/python -I -m r2core.guardrail apply "$p"; rc=$?; \
+    /opt/r2/venv/bin/python -I -c "import sys; from r2core.approvals import notify; notify(*sys.argv[1:])" "R2 guardrail update" "$(basename "$p") exit $rc" || true; \
+  done'

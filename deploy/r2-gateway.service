@@ -1,0 +1,18 @@
+[Unit]
+Description=R2 gateway (owner HTTP API)
+After=network-online.target tailscaled.service r2-vaultd.service r2-runner.service
+Wants=r2-vaultd.service r2-runner.service
+
+[Service]
+User=r2
+Group=r2
+SupplementaryGroups=r2sock
+EnvironmentFile=-/etc/r2/r2.env
+EnvironmentFile=-/etc/r2/gateway.env
+ExecStart=/opt/r2/venv/bin/python -I -m r2core.gateway
+# Binding the Tailscale address fails until tailscaled is up; retry.
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

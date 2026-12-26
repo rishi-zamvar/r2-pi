@@ -1,0 +1,19 @@
+[Unit]
+Description=R2 vault daemon
+After=local-fs.target
+
+[Service]
+User=r2vault
+Group=r2vault
+SupplementaryGroups=r2sock
+Environment=R2_VAULT_DIR=/srv/r2/vault
+Environment=R2_VAULT_IDENTITY=/srv/r2/vault/identity.txt
+EnvironmentFile=/etc/r2/vaultd.env
+# A stale or squatted socket must never outlive a restart.
+ExecStartPre=+/bin/rm -f /run/r2/vault.sock
+ExecStart=/opt/r2/venv/bin/python -I -m r2core.vaultd
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

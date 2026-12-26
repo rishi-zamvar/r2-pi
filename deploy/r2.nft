@@ -1,0 +1,22 @@
+#!/usr/sbin/nft -f
+# User claude may not open HTTPS to Anthropic directly; its only way to the API is the proxy on 127.0.0.1:8899.
+# Ranges from https://platform.claude.com/docs/en/api/ip-addresses (2026-12-25): inbound (API, Console, claude.ai)
+# plus Anthropic's outbound ranges for good measure. Refresh when that page changes.
+# Only this table is touched; other tables (Tailscale's etc.) are left alone.
+table inet r2
+delete table inet r2
+table inet r2 {
+	set anthropic4 {
+		type ipv4_addr; flags interval
+		elements = { 160.79.104.0/21, 153.61.208.0/20, 153.61.224.0/22 }
+	}
+	set anthropic6 {
+		type ipv6_addr; flags interval
+		elements = { 2607:6bc0::/48 }
+	}
+	chain output {
+		type filter hook output priority filter; policy accept;
+		meta skuid "claude" ip daddr @anthropic4 tcp dport 443 drop
+		meta skuid "claude" ip6 daddr @anthropic6 tcp dport 443 drop
+	}
+}

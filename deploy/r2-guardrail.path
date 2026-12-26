@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch for guardrail patches from Claude
+
+[Path]
+DirectoryNotEmpty=/srv/r2/guardrail-inbox
+
+[Install]
+WantedBy=multi-user.target

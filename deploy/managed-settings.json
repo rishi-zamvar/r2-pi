@@ -1,0 +1,31 @@
+{
+  "model": "claude-opus-5-6",
+  "env": {
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:8899",
+    "ANTHROPIC_MODEL": "claude-opus-5-6",
+    "CLAUDE_CODE_SUBAGENT_MODEL": "claude-opus-5-6",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "R2_SCRUB_EXEMPT": "/srv/r2/work/r2-pi/core/tests/fixtures"
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {"type": "command", "command": "/opt/r2/venv/bin/python -I -m r2core.hooks pre", "timeout": 660, "onFailure": "block"}
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {"type": "command", "command": "/opt/r2/venv/bin/python -I -m r2core.hooks post", "onFailure": "block"}
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "deny": ["Read(/srv/r2/vault/**)", "Read(/etc/r2/claude.env)"]
+  }
+}
