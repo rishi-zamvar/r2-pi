@@ -217,3 +217,17 @@ def test_ask_does_not_block_other_requests(srv, monkeypatch):
     client.call("check", text="hello")
     assert time.time() - start < 1
     t.join()
+
+
+def test_ask_concurrency_capped(srv, monkeypatch):
+    import threading
+    import time
+    monkeypatch.setattr(vaultd.approvals, "ask", lambda action: time.sleep(1.5) or True)
+    out = []
+    ts = [threading.Thread(target=lambda: out.append(client.call("ask", action="x")["approved"])) for _ in range(3)]
+    for t in ts:
+        t.start()
+        time.sleep(0.2)
+    for t in ts:
+        t.join()
+    assert sorted(out) == [False, True, True]

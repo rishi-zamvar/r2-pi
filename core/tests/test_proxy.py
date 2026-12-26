@@ -277,3 +277,9 @@ async def test_context_only_unstored_value_forwarded(rig):
     cli, seen, _, _ = rig
     r = await cli.post("/v1/messages", data=body("password: Xk9#mQ2$vL7pZ4wR"))
     assert r.status == 200 and seen
+
+
+async def test_unstored_webhook_blocked(rig):
+    cli, seen, _, _ = rig
+    r = await cli.post("/v1/messages", data=body("https://hooks.slack.com/services/" + "T0ABCDEF1/B0ABCDEF2/" + "Xk9mQ2vL7pZ4" + "wR8nT3hYb5Cd"))
+    assert r.status == 403 and not seen

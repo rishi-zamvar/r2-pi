@@ -41,6 +41,7 @@ def _split(labels: list[str]) -> tuple[list[str], list[str]]:
 class Daemon:
     def __init__(self, vault: Vault, audit: Path):
         self.vault, self.audit = vault, Path(audit)
+        self.asks = asyncio.Semaphore(2)  # claude can't starve other ops or flood the phone
 
     def log(self, op: str, uid: int, names=(), detectors=()) -> None:
         names = [n for n in names if isinstance(n, str) and _NAME.fullmatch(n)]  # clients can send anything
@@ -92,7 +93,10 @@ class Daemon:
         if op == "ask":  # vaultd alone holds the ntfy topic, so Claude can't answer its own approvals
             text, names = scrub(str(req["action"])[:1000], v, "ask", autostore=True)  # the action goes off the Pi
             self.log(op, uid, names)
-            return {"approved": await asyncio.to_thread(approvals.ask, text) is True}
+            if self.asks.locked():
+                return {"approved": False}  # too many pending: deny now rather than queue
+            async with self.asks:
+                return {"approved": await asyncio.to_thread(approvals.ask, text) is True}
         if op == "fill":
             allowed = [int(u) for u in os.environ.get("R2_FILL_UIDS", "").split(",") if u.strip()]
             if uid not in allowed:

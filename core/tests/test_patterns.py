@@ -115,3 +115,23 @@ def test_config_rule_skips_urls_and_placeholders(text):
 
 def test_config_rule_still_flags_api_key_line():
     assert [f for f in detect("api_key: Xk9#mQ2$vL7pZ4wR8nT3") if f.kind == "secret"]
+
+
+@pytest.mark.parametrize("text", [
+    "DATABASE_URL: postgres://admin:Xk9mQ2vL7pZ4wR8nT3@db.host/x",
+    "DATABASE_URL=postgres://admin:Xk9mQ2vL7pZ4wR8nT3@db.host/x",
+    "COOKIE: sid=Xk9mQ2vL7pZ4wR8nT3hY",
+    "Authorization: Bearer=Xk9mQ2vL7pZ4wR8nT3hY",
+    "DSN: a=Xk9mQ2vL7pZ4wR8nT3hY",
+])
+def test_config_rule_still_catches_credentials(text):
+    assert [f for f in detect(text) if f.kind == "secret"]
+
+
+@pytest.mark.parametrize("text", [
+    "webhook: https://hooks.slack.com/services/" + "T0ABCDEF1/B0ABCDEF2/" + "Xk9mQ2vL7pZ4" + "wR8nT3hYb5Cd",
+    "https://discord.com/api/webhooks/123456789012345678/" + "Ab9_-" * 12,
+    "https://canary.discordapp.com/api/webhooks/123456789012345678/" + "Ab9_-" * 12,
+])
+def test_webhooks_are_api_keys(text):
+    assert [f for f in detect(text) if f.kind == "api_key"]

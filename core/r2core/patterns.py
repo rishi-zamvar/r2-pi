@@ -77,6 +77,8 @@ _RULES = [
     ("api_key", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}"), 0, _always),
     ("api_key", re.compile(r"\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}"), 0, _always),
     ("api_key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}"), 0, _always),
+    ("api_key", re.compile(r"https://hooks\.slack\.com/services/T[A-Z0-9]+/B[A-Z0-9]+/[A-Za-z0-9]{20,}"), 0, _always),
+    ("api_key", re.compile(r"https://(?:canary\.|ptb\.)?discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]{50,}"), 0, _always),
     ("private_key", re.compile(
         r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S), 0, _always),
     # 13-19 digits, plain or grouped 4-4-4-n / Amex 4-6-5, then Luhn
@@ -100,9 +102,9 @@ _RULES = [
     ("secret", re.compile(
         # whitespace form: value must hold a digit; keep the whole non-space run minus one final . , ;
         r"\b(?:key|token|password|secret)\s+(?:is\s+)?[\"']?((?=[^\s\"']*\d)[^\s\"']{12,}?)[.,;]?(?![^\s\"'])", re.I), 1, _high_entropy),
-    # not URLs, <placeholders> or embedded key=value pairs (headers like "cc_version=1.2; x=y")
+    # not URLs without userinfo, <placeholders>, and multi-pair header values ("a=1; b=2")
     ("secret", re.compile(
-        r"^[ \t]*[\w.-]+[ \t]*[:=][ \t]*[\"']?(?!//|[A-Za-z][A-Za-z0-9+.-]*://|<[^<>\s]*>|[\w.-]+=)([^\s\"']{20,})", re.M),
+        r"^[ \t]*[\w.-]+[ \t]*[:=][ \t]*[\"']?(?!//(?![^\s/]*:[^\s/@]*@)|[A-Za-z][A-Za-z0-9+.-]*://(?![^\s/]*:[^\s/@]*@)|<[^<>\s]*>|[\w.-]+=[^\s\"']*;)([^\s\"']{20,})", re.M),
      1, _high_entropy),
 ]
 
