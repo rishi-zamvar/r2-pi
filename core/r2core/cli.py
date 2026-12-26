@@ -1,4 +1,4 @@
-"""r2 chat | r2 vault add/list/rename/rm | r2-secret run. Never prints a vault value."""
+"""r2 chat | r2 vault add/list/rename/rm | r2 trading stop/resume | r2-secret run. Never prints a vault value."""
 import argparse
 import getpass
 import json
@@ -6,6 +6,9 @@ import os
 import sys
 import urllib.request
 
+from pathlib import Path
+
+from . import trading
 from .client import call
 
 
@@ -45,6 +48,17 @@ def vault(args) -> None:
         call("remove", name=args.name)
 
 
+def trading_cmd(cmd: str) -> None:
+    """The freeze flag: while it exists the trading guard denies every order."""
+    flag = Path(os.environ.get("R2_TRADING_FREEZE", trading.FREEZE))
+    if cmd == "stop":
+        flag.touch()
+        print("Trading stopped.")
+    else:
+        flag.unlink(missing_ok=True)
+        print("Trading resumed.")
+
+
 def secret_run(argv: list[str]) -> None:
     p = argparse.ArgumentParser(prog="r2-secret run")
     p.add_argument("--env", action="append", default=[])
@@ -67,8 +81,14 @@ def main(argv=None) -> None:
     r.add_argument("old")
     r.add_argument("new")
     v.add_parser("rm").add_argument("name")
+    sub.add_parser("trading").add_argument("cmd", choices=["stop", "resume"])
     a = p.parse_args(argv)
-    chat() if a.top == "chat" else vault(a)
+    if a.top == "chat":
+        chat()
+    elif a.top == "trading":
+        trading_cmd(a.cmd)
+    else:
+        vault(a)
 
 
 def secret_main() -> None:

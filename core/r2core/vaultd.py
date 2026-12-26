@@ -11,14 +11,17 @@ import struct
 import subprocess
 import sys
 import time
+import tomllib
+from datetime import datetime
 from pathlib import Path
 
-from . import approvals
+from . import approvals, trading
 from .scrubber import NAME, PLACEHOLDER, contains_secret, handle_command, restore, scrub
 from .vault import Vault
 
 _NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 _KIND = re.compile(r"[a-z_]+")
+AUTO_WINDOW_S = 660  # a place within this long after an "allow" check of the same order counts as auto (hook timeout)
 
 
 def peer_uid(sock: socket.socket) -> int:
@@ -50,6 +53,51 @@ class Daemon:
                "detectors": list(detectors), "peer_uid": uid}
         with open(self.audit, "a") as f:
             f.write(json.dumps(row) + "\n")
+
+    @property
+    def ledger(self) -> Path:
+        return self.audit.parent / "trading.jsonl"
+
+    def trades(self) -> list[dict]:
+        try:
+            # ponytail: reads the whole ledger per call; trim old rows if it grows large.
+            return [json.loads(l) for l in self.ledger.read_text().splitlines() if l.strip()]
+        except FileNotFoundError:
+            return []
+
+    def append(self, row: dict) -> None:
+        """The ledger is only ever appended to."""
+        with open(self.ledger, "a") as f:
+            f.write(json.dumps({"ts": time.time(), **row}, ensure_ascii=False) + "\n")
+
+    def trade(self, op: str, req: dict, uid: int) -> dict:
+        tool, inp = str(req["tool"]), req["input"]
+        if not isinstance(inp, dict):
+            raise ValueError("bad input")
+        ledger = self.trades()
+        self.log(op, uid)
+        if op == "trade_check":
+            cfg = tomllib.loads(Path(os.environ.get("R2_TRADING_TOML", trading.CONFIG)).read_text())
+            frozen = os.path.lexists(os.environ.get("R2_TRADING_FREEZE", trading.FREEZE))
+            decision, reason = trading.decide(tool, inp, datetime.now(trading.ET), ledger, cfg, frozen)
+            if decision == "allow":
+                self.append({"kind": "allow", "tool": tool, "input": inp})
+            return {"decision": decision, "reason": reason}
+        if not trading.recorded(tool):
+            raise ValueError("not a trading tool")
+        row = {"kind": "review" if trading.short(tool) in trading.REVIEWS else "place", "tool": tool, "input": inp, "result": req.get("result")}
+        if row["kind"] == "place":  # vaultd decides auto, never the client
+            now = time.time()
+            row["auto"] = any(r.get("kind") == "allow" and r.get("tool") == tool and trading.same(r["input"], inp)
+                              and now - r["ts"] <= AUTO_WINDOW_S for r in ledger)
+        self.append(row)
+        if row.get("auto"):
+            try:
+                text, _ = scrub(trading.describe(tool, inp, done=True), self.vault, "notify", autostore=True)
+                approvals.notify("R2 trading", text)
+            except Exception:
+                pass  # the order is placed and recorded; a lost alert is not worth failing for
+        return {}
 
     async def handle(self, req: dict, uid: int) -> dict:
         v, op = self.vault, req.get("op")
@@ -97,6 +145,8 @@ class Daemon:
                 return {"approved": False}  # too many pending: deny now rather than queue
             async with self.asks:
                 return {"approved": await asyncio.to_thread(approvals.ask, text) is True}
+        if op in ("trade_check", "trade_record"):
+            return self.trade(op, req, uid)
         if op == "fill":
             allowed = [int(u) for u in os.environ.get("R2_FILL_UIDS", "").split(",") if u.strip()]
             if uid not in allowed:

@@ -1,0 +1,10 @@
+# Machine-checked trading rules. The trading guard enforces every key; add the owner's rules as more keys.
+auto_limit_usd = 500          # per order; above it, ask
+daily_auto_limit_usd = 1500   # sum of auto-placed orders per ET day; above it, ask
+auto_kinds = ["equity"]       # options, crypto, advanced: always ask
+auto_order_types = ["limit"]  # market/stop: ask
+auto_hours = ["regular_hours"]
+allow_symbols = []            # empty = any symbol
+deny_symbols = []             # always deny
+max_day_trades_5d = 3         # a buy and sell of one symbol on one ET day counts; at the cap, ask
+review_max_age_s = 300

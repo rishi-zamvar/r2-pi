@@ -31,6 +31,8 @@ def vault(monkeypatch):
 
     def call(op, **f):
         calls.append((op, f))
+        if op == "trade_record":
+            return {}
         t = f["text"]
         if op == "scrub":
             return {"text": t.replace(REAL, "⟦API_KEY_1⟧"), "names": []}
@@ -379,3 +381,54 @@ def test_ask_denied_or_vaultd_down_denies(monkeypatch, reply):
 
     monkeypatch.setattr(hooks, "call", call)
     assert decision(pre(tool_name="Bash", tool_input={"command": "git push"}))[0] == "deny"
+
+
+RH = "mcp__robinhood-trading__"
+
+
+def test_robinhood_place_routes_to_trade_check(monkeypatch, asked):
+    reply = {}
+    seen = []
+    monkeypatch.setattr(hooks, "call", lambda op, **f: seen.append((op, f)) or reply)
+    inp = {"symbol": "VOO", "side": "buy", "type": "limit", "quantity": "6", "limit_price": "100"}
+    reply.update(decision="allow", reason="within limits")
+    assert decision(pre(tool_name=RH + "place_equity_order", tool_input=inp))[0] == "allow"
+    assert seen[0] == ("trade_check", {"tool": RH + "place_equity_order", "input": inp}) and asked["actions"] == []
+    reply.update(decision="ask", reason="over $500")
+    assert decision(pre(tool_name=RH + "place_equity_order", tool_input=inp))[0] == "allow"
+    assert asked["actions"] == ["Riolu wants to buy 6 VOO at $100.00 ($600)"]
+    asked["answer"] = False
+    assert decision(pre(tool_name=RH + "place_equity_order", tool_input=inp))[0] == "deny"
+    reply.update(decision="deny", reason="review first")
+    assert decision(pre(tool_name=RH + "place_equity_order", tool_input=inp)) == ("deny", "review first")
+    assert len(asked["actions"]) == 2
+
+
+def test_robinhood_trade_check_down_denies(down, asked):
+    assert decision(pre(tool_name=RH + "cancel_equity_order", tool_input={"order_id": "x"}))[0] == "deny"
+    assert asked["actions"] == []
+
+
+def test_robinhood_reads_and_reviews_pass(monkeypatch, asked):
+    monkeypatch.setattr(hooks, "call", lambda op, **f: pytest.fail("no vaultd call"))
+    for t in ("get_equity_quotes", "review_equity_order", "decline_trade_approval"):
+        assert pre(tool_name=RH + t, tool_input={"symbol": "VOO"}) is None
+    assert asked["actions"] == []
+
+
+@pytest.mark.parametrize("tool", ["review_equity_order", "preview_crypto_order", "place_equity_order"])
+def test_robinhood_review_recorded_by_post_hook(vault, tool):
+    inp, resp = {"symbol": "VOO", "quantity": "2"}, {"quote": {"ask_price": "100"}}
+    post(tool_name=RH + tool, tool_input=inp, tool_response=resp)
+    assert ("trade_record", {"tool": RH + tool, "input": inp, "result": resp}) in vault
+
+
+def test_robinhood_record_failure_still_scrubs(monkeypatch):
+    def call(op, **f):
+        if op == "trade_record":
+            raise VaultUnavailable("down")
+        return {"text": f["text"].replace(REAL, "⟦API_KEY_1⟧")}
+
+    monkeypatch.setattr(hooks, "call", call)
+    out = post(tool_name=RH + "review_equity_order", tool_input={}, tool_response={"text": REAL})
+    assert out["hookSpecificOutput"]["updatedToolOutput"] == {"text": "⟦API_KEY_1⟧"}

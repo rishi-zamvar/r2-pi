@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 try:
+    from . import trading
     from .client import VaultUnavailable, call
     _BROKEN = False
 except Exception:  # main() then denies every pre call
@@ -73,6 +74,11 @@ def post(data: dict) -> dict | None:
     resp = data.get("tool_response")
     ti = data.get("tool_input") or {}
     source = data.get("tool_name", "")
+    if trading.recorded(source):
+        try:
+            call("trade_record", tool=source, input=ti, result=resp)
+        except Exception:
+            pass  # a missing review only makes the next place deny
     if ti.get("file_path"):
         source += f" {ti['file_path']}"
 
@@ -228,12 +234,31 @@ def ask(action: str) -> bool:
     return call("ask", action=action, timeout=700).get("approved") is True
 
 
+def _trade(name: str, ti: dict) -> dict:
+    """Robinhood order tools: vaultd's trading guard decides; asks go to the owner; vault down denies."""
+    try:
+        r = call("trade_check", tool=name, input=ti)
+    except Exception:
+        return _decide("deny", "R2 vault unavailable: trading blocked.")
+    if r.get("decision") == "allow":
+        return _decide("allow", r.get("reason") or "Within trading limits.")
+    if r.get("decision") != "ask":
+        return _decide("deny", r.get("reason") or "Trading guard denied.")
+    try:
+        ok = ask(trading.describe(name, ti))
+    except Exception:
+        ok = False
+    return _decide("allow", "Approved by owner.") if ok else _decide("deny", "Not approved by owner.")
+
+
 def pre(data: dict) -> dict | None:
     name = data.get("tool_name")
     if name in ("Write", "Edit"):
         return _restore_to_disk(data)
     if name != "Bash" and _has_placeholder(data.get("tool_input")):
         return _decide("deny", USE_EDIT)
+    if trading.guarded(name or ""):
+        return _trade(name, data.get("tool_input") or {})
     action = _is_side_effect(data)
     if action is None:
         return None

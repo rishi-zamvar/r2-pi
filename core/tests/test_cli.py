@@ -43,3 +43,14 @@ def test_vault_add_refuses_without_tty(monkeypatch):
     monkeypatch.setattr(cli, "call", lambda *a, **f: pytest.fail("must not send"))
     with pytest.raises(SystemExit):
         cli.main(["vault", "add", "X"])
+
+
+def test_trading_stop_and_resume(tmp_path, monkeypatch):
+    flag = tmp_path / "trading.freeze"
+    monkeypatch.setenv("R2_TRADING_FREEZE", str(flag))
+    cli.main(["trading", "stop"])
+    assert flag.exists()
+    cli.main(["trading", "stop"])
+    cli.main(["trading", "resume"])
+    assert not flag.exists()
+    cli.main(["trading", "resume"])

@@ -231,3 +231,58 @@ def test_ask_concurrency_capped(srv, monkeypatch):
     for t in ts:
         t.join()
     assert sorted(out) == [False, True, True]
+
+
+RH = "mcp__robinhood-trading__"
+BUY = {"symbol": "VOO", "side": "buy", "type": "limit", "quantity": "2", "limit_price": "100"}
+
+
+@pytest.fixture
+def trade(srv, tmp_path, monkeypatch):
+    monkeypatch.setenv("R2_TRADING_TOML", str(Path(__file__).parents[2] / "deploy" / "trading.toml"))
+    monkeypatch.setenv("R2_TRADING_FREEZE", str(tmp_path / "trading.freeze"))
+    monkeypatch.setattr(vaultd.trading, "_regular_hours", lambda now: True)  # tests run at any hour
+    sent = []
+    monkeypatch.setattr(vaultd.approvals, "notify", lambda title, body: sent.append(body))
+    return srv[1].parent / "trading.jsonl", tmp_path / "trading.freeze", sent
+
+
+def rows(ledger):
+    return [json.loads(l) for l in ledger.read_text().splitlines()]
+
+
+def test_trade_check_needs_review_then_allows(trade):
+    ledger, _, _ = trade
+    assert client.call("trade_check", tool=RH + "place_equity_order", input=BUY) == {"ok": True, "decision": "deny", "reason": "review first"}
+    client.call("trade_record", tool=RH + "review_equity_order", input=BUY, result={"quote": {}})
+    assert client.call("trade_check", tool=RH + "place_equity_order", input=BUY)["decision"] == "allow"
+    assert [r["kind"] for r in rows(ledger)] == ["review", "allow"]
+
+
+def test_trade_check_frozen_denies(trade):
+    _, freeze, _ = trade
+    client.call("trade_record", tool=RH + "review_equity_order", input=BUY, result={})
+    freeze.touch()
+    assert client.call("trade_check", tool=RH + "place_equity_order", input=BUY)["decision"] == "deny"
+
+
+def test_trade_check_missing_config_fails_closed(trade, monkeypatch, tmp_path):
+    monkeypatch.setenv("R2_TRADING_TOML", str(tmp_path / "none.toml"))
+    with pytest.raises(client.VaultUnavailable):
+        client.call("trade_check", tool=RH + "place_equity_order", input=BUY)
+
+
+def test_trade_record_place_auto_set_by_vaultd(trade):
+    ledger, _, sent = trade
+    client.call("trade_record", tool=RH + "review_equity_order", input=BUY, result={})
+    client.call("trade_record", tool=RH + "place_equity_order", input=BUY, result={}, auto=True)  # client can't claim auto
+    assert rows(ledger)[-1]["auto"] is False and sent == []
+    client.call("trade_check", tool=RH + "place_equity_order", input=BUY)
+    client.call("trade_record", tool=RH + "place_equity_order", input=BUY, result={})
+    assert rows(ledger)[-1]["auto"] is True
+    assert sent == ["Riolu bought 2 VOO at $100.00 ($200)"]
+
+
+def test_trade_record_only_trading_tools(trade):
+    with pytest.raises(client.VaultUnavailable):
+        client.call("trade_record", tool="Bash", input={}, result={})

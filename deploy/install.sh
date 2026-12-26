@@ -56,7 +56,7 @@ rsync -a --delete --chown=root:root --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
 printf 'venv/\n__pycache__/\n*.egg-info/\n' > /opt/r2/.gitignore
 # Guardrail files live in the /opt/r2 repo so owner-approved patches cover them (symlinked below).
 install -d -m 0755 -o root -g root /opt/r2/deploy
-for f in managed-settings.json system.md; do install -m 0644 -o root -g root "$D/$f" "/opt/r2/deploy/$f"; done
+for f in managed-settings.json managed-mcp.json system.md trading.toml trading-rules.md; do install -m 0644 -o root -g root "$D/$f" "/opt/r2/deploy/$f"; done
 [ -d /opt/r2/.git ] || git -C /opt/r2 init -q
 git -C /opt/r2 add -A
 git -C /opt/r2 -c user.name=r2-install -c user.email=r2-install@localhost commit -q -m "install $(date -u +%FT%TZ)" >/dev/null || true
@@ -89,7 +89,10 @@ ln -sf "$(/opt/r2/venv/bin/python -I -c 'import claude_agent_sdk, os; print(os.p
 
 echo "== settings and owner files"
 link /opt/r2/deploy/managed-settings.json /etc/claude-code/managed-settings.json
+link /opt/r2/deploy/managed-mcp.json /etc/claude-code/managed-mcp.json
 link /opt/r2/deploy/system.md /etc/r2/guardrails/system.md
+link /opt/r2/deploy/trading.toml /etc/r2/guardrails/trading.toml
+link /opt/r2/deploy/trading-rules.md /etc/r2/guardrails/trading-rules.md
 put "$D/r2.nft" /etc/r2/r2.nft 0644
 [ -e /etc/r2/claude.env ] || : > /etc/r2/claude.env
 chown root:root /etc/r2/claude.env && chmod 0600 /etc/r2/claude.env  # systemd reads it as root
@@ -119,4 +122,7 @@ systemctl daemon-reload
 systemctl enable -q r2-vaultd r2-proxy r2-runner r2-gateway r2-guardrail.path
 systemctl restart r2-vaultd r2-proxy r2-runner r2-gateway
 systemctl start r2-guardrail.path
+echo "NOTICE: Robinhood MCP (owner, once): log in as claude with 'sudo -u claude -H claude', then /mcp > robinhood-trading > Authenticate."
+echo "  Then ask it to call get_trade_approval_setting. If customer_approval_required is on, every order also waits in the"
+echo "  Robinhood app; turn it off for the Agentic account if you want auto orders. The Agentic account balance is the hard cap."
 echo "== done"

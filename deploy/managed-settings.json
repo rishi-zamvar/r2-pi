@@ -26,6 +26,6 @@
     ]
   },
   "permissions": {
-    "deny": ["Read(/srv/r2/vault/**)", "Read(/etc/r2/claude.env)"]
+    "deny": ["Read(/srv/r2/vault/**)", "Read(/etc/r2/claude.env)", "Read(/home/claude/.claude/.credentials.json)"]
   }
 }
