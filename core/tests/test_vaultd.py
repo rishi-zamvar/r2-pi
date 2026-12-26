@@ -110,3 +110,48 @@ def test_client_raises_when_down(tmp_path, monkeypatch):
     monkeypatch.setenv("R2_VAULT_SOCK", str(tmp_path / "missing.sock"))
     with pytest.raises(client.VaultUnavailable):
         client.call("list")
+
+
+def test_run_does_not_block_other_requests(srv, tmp_path):
+    import time
+    t = threading.Thread(target=lambda: client.call("run", env=[], argv=["sleep", "2"], cwd=str(tmp_path)))
+    t.start()
+    time.sleep(0.3)
+    start = time.time()
+    client.call("check", text="hello")
+    assert time.time() - start < 1
+    t.join()
+
+
+def test_restore_is_audited(srv):
+    vault, audit = srv
+    key = fake_key("sk-")
+    vault.add("api_key", key, "chat")
+    client.call("restore", text="a ⟦API_KEY_1⟧ b ⟦NOT_STORED⟧")
+    rows = [json.loads(l) for l in audit.read_text().splitlines()]
+    r = [r for r in rows if r["op"] == "restore"]
+    assert r and r[0]["names"] == ["API_KEY_1"] and r[0]["peer_uid"] == os.getuid()
+    assert key not in audit.read_text()
+
+
+def test_large_request_ok(srv):
+    big = "word " * 40000  # ~200 KiB
+    assert client.call("scrub", text=big, source="chat", autostore=True)["text"] == big
+
+
+def test_audit_drops_untrusted_labels(srv, monkeypatch):
+    _, audit = srv
+    client.call("block", names=["⟦X⟧ hunter2secret", "GOOD_1"], detectors=["card", "bad kind 9"])
+    monkeypatch.setenv("R2_FILL_UIDS", "")
+    with pytest.raises(client.VaultUnavailable):
+        client.call("fill", name="⟦X⟧ hunter2secret")
+    text = audit.read_text()
+    assert "hunter2secret" not in text and "bad kind" not in text
+    assert '"GOOD_1"' in text and '"card"' in text
+
+
+def test_run_prefix(monkeypatch):
+    monkeypatch.delenv("R2_RUN_AS", raising=False)
+    assert vaultd.run_prefix(["A_1", "B_2"]) == ["sudo", "-u", "claude", "--preserve-env=A_1,B_2", "--"]
+    monkeypatch.setenv("R2_RUN_AS", "[]")
+    assert vaultd.run_prefix(["A_1"]) == []

@@ -13,16 +13,23 @@ import sys
 import time
 from pathlib import Path
 
-from .scrubber import contains_secret, handle_command, restore, scrub
+from .scrubber import PLACEHOLDER, contains_secret, handle_command, restore, scrub
 from .vault import Vault
 
 _NAME = re.compile(r"[A-Z][A-Z0-9_]*")
+_KIND = re.compile(r"[a-z_]+")
 
 
 def peer_uid(sock: socket.socket) -> int:
     if hasattr(socket, "SO_PEERCRED"):  # Linux: pid, uid, gid
         return struct.unpack("3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
     return struct.unpack("2I", sock.getsockopt(0, 0x001, 76)[:8])[1]  # macOS LOCAL_PEERCRED: xucred version, uid
+
+
+def run_prefix(names: list[str]) -> list[str]:
+    if "R2_RUN_AS" in os.environ:
+        return json.loads(os.environ["R2_RUN_AS"])
+    return ["sudo", "-u", "claude", f"--preserve-env={','.join(names)}", "--"]  # sudo drops env otherwise
 
 
 def _split(labels: list[str]) -> tuple[list[str], list[str]]:
@@ -35,12 +42,14 @@ class Daemon:
         self.vault, self.audit = vault, Path(audit)
 
     def log(self, op: str, uid: int, names=(), detectors=()) -> None:
+        names = [n for n in names if isinstance(n, str) and _NAME.fullmatch(n)]  # clients can send anything
+        detectors = [d for d in detectors if isinstance(d, str) and _KIND.fullmatch(d)]
         row = {"t": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "op": op, "names": list(names),
                "detectors": list(detectors), "peer_uid": uid}
         with open(self.audit, "a") as f:
             f.write(json.dumps(row) + "\n")
 
-    def handle(self, req: dict, uid: int) -> dict:
+    async def handle(self, req: dict, uid: int) -> dict:
         v, op = self.vault, req.get("op")
         if op == "scrub":
             text, names = scrub(req["text"], v, req.get("source", ""), req.get("autostore", True))
@@ -48,6 +57,9 @@ class Daemon:
                 self.log(op, uid, names)
             return {"text": text, "names": names}
         if op == "restore":
+            used = [n for n in dict.fromkeys(PLACEHOLDER.findall(req["text"])) if n in v.items()]
+            if used:
+                self.log(op, uid, used)
             return {"text": restore(req["text"], v)}
         if op == "check":
             names, kinds = _split(contains_secret(req["text"], v))
@@ -71,9 +83,9 @@ class Daemon:
         if op == "run":
             env = {n: v.get(n) for n in req["env"]}
             self.log(op, uid, req["env"])
-            prefix = json.loads(os.environ.get("R2_RUN_AS", '["sudo","-u","claude","--"]'))
-            p = subprocess.run(prefix + req["argv"], env={"PATH": os.environ.get("PATH", ""), **env},
-                               cwd=req["cwd"], capture_output=True, timeout=300)
+            p = await asyncio.to_thread(
+                subprocess.run, run_prefix(req["env"]) + req["argv"],
+                env={"PATH": os.environ.get("PATH", ""), **env}, cwd=req["cwd"], capture_output=True, timeout=300)
             out = (p.stdout + p.stderr).decode(errors="replace")
             text, names = scrub(out, v, "run", autostore=True)
             if names:
@@ -85,7 +97,7 @@ class Daemon:
         try:
             uid = peer_uid(writer.get_extra_info("socket"))
             req = json.loads(await reader.readline())
-            reply = {"ok": True, **self.handle(req, uid)}
+            reply = {"ok": True, **await self.handle(req, uid)}
         except PermissionError:
             reply = {"ok": False, "error": "not allowed"}
         except Exception:  # fixed text: exceptions may carry values
@@ -96,9 +108,8 @@ class Daemon:
 
 
 async def serve(vault: Vault, sock: str, audit: Path):
-    # ponytail: handlers run inline, so a 300 s `run` blocks other requests; offload to a thread if that bites
     Path(sock).unlink(missing_ok=True)
-    server = await asyncio.start_unix_server(Daemon(vault, audit).connection, sock)
+    server = await asyncio.start_unix_server(Daemon(vault, audit).connection, sock, limit=16 * 1024 * 1024)
     os.chmod(sock, 0o660)
     return server
 
