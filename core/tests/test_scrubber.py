@@ -84,3 +84,20 @@ def test_contains_secret_no_store(v):
     v.add("password", "correct horse", "chat")
     assert contains_secret(f"correct horse and {KEY}", v) == ["PASSWORD_1", "api_key"]
     assert v.names() == [("PASSWORD_1", "password")]
+
+
+def test_overlapping_findings_merge_to_one_placeholder(v, monkeypatch):
+    from r2core import scrubber
+    from r2core.patterns import Finding
+    text = "x abcdefghij_KLMNOP y"
+    a, b = text[2:12], text[8:19]
+    monkeypatch.setattr(scrubber, "detect", lambda t: [Finding(2, 12, "secret", a), Finding(8, 19, "secret", b)])
+    out, names = scrub(text, v, "chat")
+    assert out == "x ⟦SECRET_1⟧ y" and names == ["SECRET_1"]
+    assert v.get("SECRET_1") == text[2:19]
+
+
+def test_stored_digits_need_boundaries(v):
+    v.add("password", "123456", "chat")
+    assert scrub("id 99123456789", v, "chat") == ("id 99123456789", [])
+    assert scrub("id 123456.", v, "chat")[0] == "id ⟦PASSWORD_1⟧."

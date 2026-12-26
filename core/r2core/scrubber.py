@@ -4,7 +4,7 @@ No function here puts a secret value in a return value meant for logs or replies
 """
 import re
 
-from .patterns import detect
+from .patterns import Finding, detect
 from .vault import Vault
 
 PLACEHOLDER = re.compile(r"⟦([A-Z0-9_]+)⟧")
@@ -15,7 +15,7 @@ _VAULT_TYPE = {"iban": "bank_account"}  # detector kind -> vault type; others as
 
 def _value_regex(value: str) -> str:
     if value.isdigit():  # card-style: allow a space or dash between digits
-        return "[ -]?".join(map(re.escape, value))
+        return r"(?<!\d)" + "[ -]?".join(map(re.escape, value)) + r"(?!\d)"
     return re.escape(value)
 
 
@@ -44,7 +44,14 @@ def _scan(text: str, vault: Vault, autostore: bool, source: str = ""):
     """Return (spans, labels): spans are (start, end, name) to replace; labels name every hit."""
     spans = _stored_spans(text, vault.items())
     labels = [n for _, _, n in sorted(spans)]
-    for f in detect(text):
+    merged: list[list] = []  # overlapping findings become one span, so no fragment is left behind
+    for f in sorted(detect(text), key=lambda f: f.start):
+        if merged and f.start < merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], f.end)
+        else:
+            merged.append([f.start, f.end, f.kind])
+    for s, e, kind in merged:
+        f = Finding(s, e, kind, text[s:e])
         if any(f.start < b and f.end > a for a, b, _ in spans) or vault.allowed(f.value):
             continue
         if autostore:
