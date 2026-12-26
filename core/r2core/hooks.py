@@ -29,9 +29,8 @@ CONTENT_KEYS = {"stdout", "stderr", "content", "text", "filenames", "output", "r
                 "error", "message", "originalFile", "oldString", "newString", "source", "new_source", "data", "structuredContent",
                 "results", "returnCodeInterpretation"}
 MCP_SIDE_EFFECT = re.compile(r"mcp__.*__(send|buy|purchase|place|order|delete|cancel|post).*")
-PKG_MANAGERS = {"apt", "apt-get", "pip", "pip3", "npm", "yarn", "pnpm", "uv"}
+PKG_MANAGERS = {"apt", "apt-get", "pip", "pip3", "npm", "yarn", "pnpm", "uv"}  # `python -m pip` has a pip token
 PKG_VERBS = {"install", "i", "add", "ci", "remove", "purge", "uninstall"}
-WRAPPERS = {"sudo", "env", "command", "time", "nohup", "exec", "nice", "doas"}
 SHELLS = {"sh", "bash", "zsh", "dash"}
 
 
@@ -59,13 +58,13 @@ def _map_strings(x, f):
 
 
 def _hide(x, under=False):
-    """Replace content fields with HIDDEN, keep the rest. Type tags (keys ending in "type") are always kept."""
+    """Replace content fields with HIDDEN, keep the rest. Values of keys ending in "type" stay if they are short strings."""
     if isinstance(x, str):
         return HIDDEN if under and x else x
     if isinstance(x, list):
         return [_hide(i, under) for i in x]
     if isinstance(x, dict):
-        return {k: x[k] if k.lower().endswith("type") else _hide(x[k], under or k in CONTENT_KEYS) for k in x}
+        return {k: x[k] if k.lower().endswith("type") and isinstance(x[k], str) and len(x[k]) < 64 else _hide(x[k], under or k in CONTENT_KEYS) for k in x}
     return x
 
 
@@ -124,6 +123,7 @@ def _new_cwd(toks: list[str], cwd: str | None) -> str | None:
 
 
 def _risky(cmd: str, cwd: str | None) -> bool:
+    """Conservative: any matching token anywhere in a segment asks. Asking too often is safe."""
     try:
         segs = _segments(cmd)
     except ValueError:
@@ -133,29 +133,21 @@ def _risky(cmd: str, cwd: str | None) -> bool:
         names = [os.path.basename(t) for t in toks]
         if not toks:
             continue
-        if names[0] in ("cd", "pushd", "popd"):
-            cwd = None if names[0] == "popd" else _new_cwd(toks, cwd)
-            continue
-        # command word: skip VAR=x and wrappers like sudo
-        i = 0
-        while i < len(toks) and (re.match(r"\w+=", toks[i]) or names[i] in WRAPPERS or (i and toks[i].startswith("-") and names[i - 1] in WRAPPERS)):
-            i += 1
-        w, rest = (names[i], toks[i + 1:]) if i < len(toks) else ("", [])
-        if w in SHELLS and "-c" in rest and rest.index("-c") + 1 < len(rest) and _risky(rest[rest.index("-c") + 1], cwd):
+        if {"cd", "pushd", "popd"} & set(names):
+            # exact only for a plain leading `cd /path`; anywhere else the directory is unknown
+            cwd = _new_cwd(toks, cwd) if names[0] in ("cd", "pushd") and names.count("cd") + names.count("pushd") == 1 else None
+        if "git" in names and {"push", "clean"} & set(toks):
             return True
-        if w == "git":
-            args, j = [], 0
-            while j < len(rest):
-                if rest[j] in ("-C", "-c", "--git-dir", "--work-tree"):
-                    j += 1
-                elif not rest[j].startswith("-"):
-                    args.append(rest[j])
-                j += 1
-            if args[:1] == ["push"]:
+        for i, n in enumerate(names):
+            if n in PKG_MANAGERS and PKG_VERBS & set(toks[i + 1:]):
                 return True
-        if w in PKG_MANAGERS or (w.startswith("python") and "-m" in rest and rest[rest.index("-m") + 1:][:1] in (["pip"], ["pip3"])):
-            if PKG_VERBS & set(rest):
+        for i, t in enumerate(toks):
+            if names[i] in SHELLS or names[i] == "eval":
+                continue
+            if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", t) and any(n in SHELLS for n in names[:i]) and i + 1 < len(toks) and _risky(toks[i + 1], cwd):
                 return True
+        if "eval" in names and _risky(" ".join(toks[names.index("eval") + 1:]), cwd):
+            return True
         if "rm" in names:
             if "xargs" in names or "find" in names:
                 return True  # paths come from stdin or -exec

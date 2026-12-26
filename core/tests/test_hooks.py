@@ -149,7 +149,12 @@ def test_pre_write_vault_down_denies(down, work):
     "pip3 install x", "npm i x", "npm add x", "yarn add x", "apt purge x", "git -C /x push", "python -m pip install x", "rm 'unterminated",
     "cd /tmp && rm -rf foo", "cd .. && rm -rf work", "cd $X && rm a", "cd - && rm a", "cd ~bob && rm a", "pushd /tmp; rm a", "rm -rf .",
     "sh -c 'rm -rf /etc'", 'bash -c "cd / && rm -rf x"', "(rm -rf /etc)", "{ rm -rf /etc; }", "echo $(rm -rf /etc)",
-    "cd /tmp; find . -delete", "(cd /tmp && rm a)", "uv pip install x"])
+    "cd /tmp; find . -delete", "(cd /tmp && rm a)", "uv pip install x",
+    "if cd /tmp; then rm -rf foo; fi", "for d in /tmp; do cd $d; rm a; done", "command cd /tmp && rm -rf foo", "builtin cd /tmp && rm a",
+    "timeout 60 git push", "timeout 300 npm install x", "nice -n 5 pip install x", "echo x | xargs pip install", "bash -lc 'rm -rf /etc'",
+    "bash -ec 'git push'", "sh -xc 'rm -rf /etc'", "eval 'rm -rf /etc'", "git clean -fdx", "git -C /home/claude clean -fdx",
+    "find / -exec sh -c 'rm -rf $1' _ {} \\;", "sudo -u x apt install y", "cd /tmp 2>/dev/null && rm a", "cd /tmp\nrm a", "! cd /tmp; rm a",
+    "time cd /tmp; rm a", "git log --grep push"])
 def test_pre_side_effect_asks(asked, cmd):
     asked["answer"] = True
     assert decision(pre(tool_name="Bash", tool_input={"command": cmd}, cwd="/srv/r2/work"))[0] == "allow"
@@ -170,7 +175,7 @@ def test_pre_ask_error_denies(asked):
 
 
 @pytest.mark.parametrize("cmd", ["ls -la", "rm /srv/r2/work/tmp/x", "rm -f out.txt", "git status", "pip list", "pip list | grep i",
-    "npm test && echo install", "git log --grep push", 'git commit -m "use pip to install deps"', "cd /srv/r2/work/sub && rm -rf x",
+    "npm test && echo install", "(cd /srv/r2/work) && rm a", 'git commit -m "use pip to install deps"', "cd /srv/r2/work/sub && rm -rf x",
     "cd sub && rm x", 'echo "a; rm -rf /etc"'])
 def test_pre_plain_command_allowed_without_ask(asked, cmd):
     assert pre(tool_name="Bash", tool_input={"command": cmd}, cwd="/srv/r2/work") is None
@@ -344,3 +349,9 @@ def test_non_ascii_file_roundtrip(vault, work):
     f.write_text("héllo ⟦x⟧ " + REAL, encoding="utf-8")
     out = pre(tool_name="Edit", tool_input={"file_path": str(f), "old_string": "héllo", "new_string": "⟦API_KEY_1⟧"})
     assert decision(out) == ("deny", SAVED) and f.read_text(encoding="utf-8") == REAL + " ⟦x⟧ " + REAL
+
+
+def test_hide_type_keys_only_short_strings_kept():
+    long = "S" * 64
+    got = hooks._hide({"structuredContent": {"type": {"apiKey": REAL}, "key_type": long, "mimeType": "text/plain"}})
+    assert got == {"structuredContent": {"type": {"apiKey": HIDDEN}, "key_type": HIDDEN, "mimeType": "text/plain"}}
