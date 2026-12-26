@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 ET = ZoneInfo("America/New_York")
 CONFIG = "/etc/r2/guardrails/trading.toml"
-FREEZE = "/run/r2/trading.freeze"
+FREEZE = "/var/lib/r2/flags/trading.freeze"  # on disk: a stop survives a reboot
 PREFIX = "mcp__robinhood-trading__"
 REVIEW_FOR = {"place_equity_order": "review_equity_order", "place_option_order": "review_option_order",
               "place_advanced_order": "review_advanced_order", "place_crypto_order": "preview_crypto_order"}
@@ -77,16 +77,24 @@ def _reviews(inp: dict, ledger: list[dict]) -> list[dict]:
     return [r for r in ledger if r.get("kind") == "review" and isinstance(r.get("input"), dict) and same(r["input"], inp)]
 
 
+def _last_quote(inp: dict, ledger: list[dict]) -> Decimal | None:
+    reviews = _reviews(inp, ledger)
+    return _quote(reviews[-1].get("result")) if reviews else None
+
+
 def notional(inp: dict, ledger: list[dict]) -> Decimal | None:
     q, lp = _dec(inp.get("quantity")), _dec(inp.get("limit_price"))
+    if q and lp and inp.get("side") == "sell":
+        # a limit is a floor for a sell: a low one fills at market, so size it at the higher of limit and quote
+        price = _last_quote(inp, ledger)
+        return q * max(lp, price) if price else None
     if q and lp:
         return q * lp
     if "dollar_amount" in inp:
         return _dec(inp["dollar_amount"])
     if q and inp.get("type") == "market":
-        for r in reversed(_reviews(inp, ledger)):
-            price = _quote(r.get("result"))
-            return q * price if price else None
+        price = _last_quote(inp, ledger)
+        return q * price if price else None
     return None
 
 

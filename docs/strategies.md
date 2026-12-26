@@ -17,6 +17,6 @@ A timer fires every 5 minutes on weekdays; `r2 strategy tick` runs whatever slot
 
 ## Enforced by code vs followed by Claude
 
-Enforced by the trading guard (root-owned `/etc/r2/guardrails/trading.toml`): per-order and daily dollar limits, allowed order kinds and types, trading hours, symbol allow/deny lists, the day-trade cap, a fresh review before every order, and anything over a limit asking you first. `r2 trading stop` freezes all orders at once; `r2 trading resume` lifts it.
+Enforced by the trading guard (root-owned `/etc/r2/guardrails/trading.toml`): per-order and daily dollar limits, allowed order kinds and types, trading hours, symbol allow/deny lists, the day-trade cap, a fresh review before every order, and anything over a limit asking you first. `r2 trading stop` freezes all orders at once and stays in force across reboots; `r2 trading resume` lifts it.
 
 Followed by Claude, not enforced: everything in `strategy.md`, `budget_usd`, and your plain-words rules in `trading-rules.md`. `budget_usd` is only Claude's sizing target, and Claude can edit `strategy.toml`, so it is not a limit. The guard's limits are the real ones. The Agentic account balance is the final cap.

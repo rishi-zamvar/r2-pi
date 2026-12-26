@@ -98,7 +98,9 @@ _RULES = [
     ("otp", re.compile(r"\b(?:otp|code|pin|verification|passcode)\b[^\d\n]{0,20}(?<!\d)(\d{4,8})(?!\d)", re.I), 1, _always),
     # high entropy only after a context word, or after = / : in a config-like line
     ("secret", re.compile(
-        r"\b\w*(?:key|token|password|passwd|secret|pwd)\w*\b\s*[:=]\s*[\"']?([^\s\"',;]{12,})", re.I), 1, _high_entropy),
+        # the key may be quoted, as in JSON: "access_token": "..."
+        r"\b\w*(?:key|token|password|passwd|secret|pwd)\w*\b[\"']?\s*[:=]\s*[\"']?([^\s\"',;]{12,})", re.I), 1, _high_entropy),
+    ("secret", re.compile(r"\bBearer\s+([A-Za-z0-9._~+/=-]{12,})"), 1, _high_entropy),
     ("secret", re.compile(
         # whitespace form: value must hold a digit; keep the whole non-space run minus one final . , ;
         r"\b(?:key|token|password|secret)\s+(?:is\s+)?[\"']?((?=[^\s\"']*\d)[^\s\"']{12,}?)[.,;]?(?![^\s\"'])", re.I), 1, _high_entropy),

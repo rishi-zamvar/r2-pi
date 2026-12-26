@@ -361,7 +361,7 @@ def test_aba(): assert aba_ok("011000015") and not aba_ok("011000016")
   - vaultd ops:
     - `trade_check {tool, input}` returns `{decision, reason}`. It loads the config, the ledger and the freeze flag itself.
     - `trade_record {tool, input, result}` appends a line to `/srv/r2/vault/trading.jsonl`. The ledger is owned by `r2vault`, so Claude can't edit it.
-  - The freeze flag is the file `/run/r2/trading.freeze`. The gateway (user `r2`) creates it on "stop trading" or a triple-press; `r2 trading resume` removes it.
+  - The freeze flag is the file `/var/lib/r2/flags/trading.freeze` (on disk, so a stop survives a reboot; dir root:r2sock 3770 like /run/r2). The gateway (user `r2`) creates it on "stop trading" or a triple-press; `r2 trading resume` removes it.
 - Guarded tools: `mcp__robinhood-trading__place_(equity|option|crypto|advanced)_order`, `cancel_.*_order`, `exercise_option`. Reads and alerts go through unchecked.
 - `trading.toml` (root, 0644). Every key is a machine-checked rule, and the owner's rules become more keys here:
 

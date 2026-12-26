@@ -128,7 +128,7 @@ async def test_secret_blocked_error_does_not_fall_back(aiohttp_client, vault, ol
     seen, url = ollama
 
     async def runner(text):
-        yield {"type": "error", "data": runner_mod.BLOCKED}
+        yield {"type": "error", "data": runner_mod.blocked_text(["API_KEY_1"])}
         yield {"type": "done", "data": None}
 
     c = await aiohttp_client(gateway.make_app(runner, ollama_url=url))

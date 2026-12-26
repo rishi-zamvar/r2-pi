@@ -11,6 +11,7 @@ ET = ZoneInfo("America/New_York")
 NOW = datetime(2026, 12, 23, 11, 0, tzinfo=ET)  # a Wednesday
 CFG = tomllib.loads((DEPLOY / "trading.toml").read_text())
 P = "mcp__robinhood-trading__"
+QUOTED = {"quote": {"last_trade_price": "100"}}
 
 
 def order(qty="2", price="100", **kw):
@@ -148,12 +149,12 @@ def test_day_trade_cap_asks():
     for d in (1, 2, 5):  # three round trips in the last 5 weekdays (d=5 is last Friday)
         when = NOW - timedelta(days=d)
         trips += [placed(order("1", symbol=f"S{d}"), when, False), placed(order("1", symbol=f"S{d}", side="sell"), when, False)]
-    sell = order("1", side="sell")
-    assert check(sell, trips + [placed(order("1"), auto=False), review(sell)]) == "ask"
-    assert check(sell, trips[2:] + [placed(order("1"), auto=False), review(sell)]) == "allow"  # only two trips
-    assert check(sell, trips + [review(sell)]) == "allow"  # nothing bought today
+    sell = order("1", side="sell")  # sells need a quote: QUOTED is at the limit
+    assert check(sell, trips + [placed(order("1"), auto=False), review(sell, result=QUOTED)]) == "ask"
+    assert check(sell, trips[2:] + [placed(order("1"), auto=False), review(sell, result=QUOTED)]) == "allow"  # only two trips
+    assert check(sell, trips + [review(sell, result=QUOTED)]) == "allow"  # nothing bought today
     old = [dict(r, ts=r["ts"] - 2 * 86400) for r in trips[4:]]  # d=5 moved to d=7: outside 5 weekdays
-    assert check(sell, trips[:4] + old + [placed(order("1"), auto=False), review(sell)]) == "allow"
+    assert check(sell, trips[:4] + old + [placed(order("1"), auto=False), review(sell, result=QUOTED)]) == "allow"
 
 
 def test_notional_market_uses_review_quote():
@@ -162,6 +163,17 @@ def test_notional_market_uses_review_quote():
     assert notional(inp, [review(inp, result='{"last_trade_price": "100"}')]) == Decimal("300")
     assert notional(order(), []) == Decimal("200")
     assert notional({"type": "market", "dollar_amount": "75"}, []) == Decimal("75")
+
+
+def test_limit_sell_sized_by_higher_of_limit_and_quote():
+    """A low-limit sell fills at market, so the quote can be the real size."""
+    low = order("2", "1", side="sell")
+    assert notional(low, [review(low, result={"quote": {"last_trade_price": "500"}})]) == Decimal("1000")
+    high = order("2", "600", side="sell")
+    assert notional(high, [review(high, result={"price": "500"})]) == Decimal("1200")
+    assert notional(low, [review(low)]) is None  # no quote known: ask
+    assert check(low) == "ask"
+    assert notional(order("2", "1"), []) == Decimal("2")  # buys still use the limit
 
 
 def test_unknown_size_asks():
@@ -176,3 +188,7 @@ def test_describe():
     assert trading.describe(P + "place_equity_order", order("6")) == "Riolu wants to buy 6 VOO at $100.00 ($600)"
     assert trading.describe(P + "place_equity_order", {"symbol": "VOO", "side": "sell", "type": "market", "dollar_amount": "50"}) \
         == "Riolu wants to sell $50 of VOO"
+
+
+def test_freeze_flag_survives_reboot():
+    assert not trading.FREEZE.startswith("/run/")  # /run is tmpfs: a stop must not vanish on reboot

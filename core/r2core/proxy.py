@@ -113,15 +113,20 @@ def _audit(names: list[str], kinds: list[str]) -> None:
         pass  # the audit line is best effort; the block stands
 
 
+def _refused(reason: str) -> web.Response:
+    """A 403 that is not a secret: the runner keeps the session and shows the reason."""
+    return web.json_response({"error": reason, "r2": "refused", "reason": reason}, status=403)
+
+
 def make_app(vault_loader: Callable[[], Vault], upstream: str = "https://api.anthropic.com") -> web.Application:
     async def handle(request: web.Request) -> web.StreamResponse:
         raw = await request.read()
         try:
             labels = _found(request, raw, vault_loader())
         except VaultError:
-            return web.json_response({"error": "vault unavailable"}, status=403)
+            return _refused("vault unavailable")
         except _Unreadable:
-            return web.json_response({"error": "unreadable body"}, status=403)
+            return _refused("unreadable body")
         if labels:
             # stored names are capitals; anything else is a detector kind
             names = [l for l in labels if l.isupper()]
@@ -134,7 +139,7 @@ def make_app(vault_loader: Callable[[], Vault], upstream: str = "https://api.ant
                 await asyncio.to_thread(approvals.notify, "R2 blocked a request", "Secret in request: " + ", ".join(labels))
             except Exception:
                 pass  # a failed alert must not change the block
-            return web.json_response({"error": "blocked", "names": names}, status=403)
+            return web.json_response({"error": "blocked", "r2": "blocked_secret", "names": names}, status=403)
         headers = {k: v for k, v in request.headers.items() if k.lower() not in _DROP_REQ}
         async with aiohttp.ClientSession(auto_decompress=False, timeout=aiohttp.ClientTimeout(total=None, sock_connect=30)) as s:
             async with s.request(request.method, upstream + request.path_qs, data=raw, headers=headers) as up:

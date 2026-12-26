@@ -3,11 +3,25 @@ from types import SimpleNamespace as NS
 from r2core import runner
 
 
-def test_proxy_403_means_secret_blocked():
-    assert runner.secret_blocked(NS(api_error_status=403))
-    assert not runner.secret_blocked(NS(api_error_status=500))
-    assert not runner.secret_blocked(NS(api_error_status=None))
-    assert not runner.secret_blocked(NS())
+def res(status, result=""):
+    return NS(api_error_status=status, result=result)
+
+
+def test_only_a_blocked_secret_403_wipes_the_session():
+    """Claude Code reports the proxy's body as `API Error: 403 {...}` in ResultMessage.result."""
+    body = 'API Error: 403 {"error":"blocked","r2":"blocked_secret","names":["DB_PASSWORD","API_KEY_2"]}'
+    assert runner.blocked_names(res(403, body)) == ["DB_PASSWORD", "API_KEY_2"]
+    assert runner.blocked_names(res(403, 'API Error: 403 {"error":"blocked","r2":"blocked_secret","names":[]}')) == []
+    refused = 'API Error: 403 {"error":"vault unavailable","r2":"refused","reason":"vault unavailable"}'
+    for m in (res(403, refused), res(403, "API Error: 403 Forbidden"), res(500, body), res(None), NS()):
+        assert runner.blocked_names(m) is None
+
+
+def test_blocked_message_names_entries_and_refusal_keeps_reason():
+    assert "DB_PASSWORD" in runner.blocked_text(["DB_PASSWORD"]) and "/new" in runner.blocked_text([])
+    refused = 'API Error: 403 {"error":"vault unavailable","r2":"refused","reason":"vault unavailable"}'
+    assert runner.refused_reason(res(403, refused)) == "vault unavailable"
+    assert runner.refused_reason(res(403, "API Error: 403 Forbidden")) is None
 
 
 def test_new_session_deletes_session_file(tmp_path, monkeypatch):

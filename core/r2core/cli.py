@@ -58,7 +58,7 @@ def trading_cmd(cmd: str) -> None:
     else:
         try:
             flag.unlink(missing_ok=True)
-        except PermissionError:  # created by another user in the sticky /run/r2
+        except PermissionError:  # created by another user in the sticky flags dir
             sys.exit(f"Can't remove {flag}: root must remove {flag} (sudo rm {flag}). Trading stays stopped.")
         print("Trading resumed.")
 

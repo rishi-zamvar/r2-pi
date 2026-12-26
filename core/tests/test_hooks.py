@@ -463,3 +463,12 @@ def test_failure_hook_registered_in_managed_settings():
     hooks_cfg = json.loads((DEPLOY / "managed-settings.json").read_text())["hooks"]
     cmds = [h["command"] for m in hooks_cfg["PostToolUseFailure"] for h in m["hooks"] if m["matcher"] == "*"]
     assert cmds == ["/opt/r2/venv/bin/python -I -m r2core.hooks fail"]
+
+
+def test_managed_settings_pin_every_model_alias_to_one_opus():
+    """Background and alias models (haiku, sonnet, fable) must not route anywhere but the pinned Opus."""
+    from conftest import DEPLOY
+    s = json.loads((DEPLOY / "managed-settings.json").read_text())
+    keys = ["ANTHROPIC_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_FABLE_MODEL"]
+    assert {s["env"].get(k) for k in keys} == {s["model"]} and s["model"].startswith("claude-opus-")

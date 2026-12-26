@@ -4,6 +4,10 @@
     "ANTHROPIC_BASE_URL": "http://127.0.0.1:8899",
     "ANTHROPIC_MODEL": "claude-opus-5-6",
     "CLAUDE_CODE_SUBAGENT_MODEL": "claude-opus-5-6",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5-6",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-opus-5-6",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-opus-5-6",
+    "ANTHROPIC_DEFAULT_FABLE_MODEL": "claude-opus-5-6",
     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
     "R2_SCRUB_EXEMPT": "/srv/r2/work/r2-pi/core/tests/fixtures"
   },

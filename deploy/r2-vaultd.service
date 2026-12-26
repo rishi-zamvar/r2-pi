@@ -15,7 +15,9 @@ EnvironmentFile=-/etc/r2/vault.env
 ExecStartPre=+/bin/rm -f /run/r2/vault.sock
 # No NoNewPrivileges: `run` needs sudo to become claude.
 ProtectSystem=strict
-ReadWritePaths=/srv/r2/vault /run/r2
+# `r2-secret run` commands inherit this mount namespace: they must be able to write where Claude works.
+ReadWritePaths=/srv/r2/vault /run/r2 /srv/r2/work /home/claude
+PrivateTmp=yes
 ExecStart=/opt/r2/venv/bin/python -I -m r2core.vaultd
 Restart=always
 RestartSec=2

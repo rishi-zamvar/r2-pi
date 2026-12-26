@@ -74,7 +74,7 @@ def make_app(runner_call=runner_call, ollama_url="http://127.0.0.1:11434") -> we
                 if ev["type"] == "done":
                     finished = True
                     break
-                if ev["type"] == "error" and ev["data"] != BLOCKED:
+                if ev["type"] == "error" and not str(ev["data"]).startswith(BLOCKED):
                     raise ConnectionError(ev["data"])  # Claude failed: use the local model
                 if ev["type"] == "text":
                     said.append(ev["data"])

@@ -57,7 +57,7 @@ async def test_secret_blocked(rig, vault):
     value = fake_key("sk-")
     vault.add("api_key", value, "t")
     r = await cli.post("/v1/messages", data=body(f"use {value} now"))
-    assert r.status == 403 and await r.json() == {"error": "blocked", "names": ["API_KEY_1"]}
+    assert r.status == 403 and await r.json() == {"error": "blocked", "r2": "blocked_secret", "names": ["API_KEY_1"]}
     assert not seen
     assert "API_KEY_1" in notes[0][1] and value not in repr(notes) and value not in repr(audits)
     assert audits[0][0] == "block" and audits[0][1]["names"] == ["API_KEY_1"]
@@ -111,7 +111,7 @@ async def test_vault_unreadable_blocks(aiohttp_client, monkeypatch):
     app = proxy.make_app(bad, upstream="http://127.0.0.1:1")
     cli = await aiohttp_client(app)
     r = await cli.post("/v1/messages", data=body("hi"))
-    assert r.status == 403 and await r.json() == {"error": "vault unavailable"}
+    assert r.status == 403 and await r.json() == {"error": "vault unavailable", "r2": "refused", "reason": "vault unavailable"}
 
 
 def msg(content, **extra):
@@ -201,7 +201,7 @@ async def test_headerless_gzip_body_blocked(rig, secret):
     import gzip
     cli, seen, _, _ = rig
     r = await cli.post("/v1/messages", data=gzip.compress(msg(secret)))
-    assert r.status == 403 and await r.json() == {"error": "unreadable body"} and not seen
+    assert r.status == 403 and await r.json() == {"error": "unreadable body", "r2": "refused", "reason": "unreadable body"} and not seen
 
 
 async def test_utf16_text_body_blocked(rig, secret):

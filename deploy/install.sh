@@ -48,6 +48,10 @@ install -d -m 0750 -o claude -g claude /srv/r2/work/strategies
 T=$(mktemp)
 echo "d /run/r2 3770 root r2sock -" > "$T" && put "$T" /etc/tmpfiles.d/r2.conf 0644
 systemd-tmpfiles --create /etc/tmpfiles.d/r2.conf
+# Same rules on disk for flags that must survive a reboot (the trading freeze). /var/lib/r2 itself stays 0755.
+install -d -m 0755 -o root -g root /var/lib/r2
+install -d -m 3770 -o root -g r2sock /var/lib/r2/flags
+[ ! -e /run/r2/trading.freeze ] || mv -n /run/r2/trading.freeze /var/lib/r2/flags/  # carry a stop over from the old path
 
 echo "== code in /opt/r2 (root-owned git repo)"
 install -d -m 0755 -o root -g root /opt/r2

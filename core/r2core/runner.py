@@ -6,12 +6,38 @@ import os
 SESSION = "/srv/r2/work/.r2-session"
 SYSTEM = "/etc/r2/guardrails/system.md"
 WORK = "/srv/r2/work"
-BLOCKED = "A secret reached Claude's context. Start a new session with /new."
+BLOCKED = "A secret reached Claude's context"  # the gateway matches this prefix: no local-model fallback
 
 
-def secret_blocked(msg) -> bool:
-    """The proxy answers 403 when a request would carry a secret."""
-    return getattr(msg, "api_error_status", None) == 403
+def _proxy_body(msg) -> dict | None:
+    """The proxy's 403 JSON. Claude Code reports it as `API Error: 403 {...}` in ResultMessage.result."""
+    text = getattr(msg, "result", None)
+    if getattr(msg, "api_error_status", None) != 403 or not isinstance(text, str) or "{" not in text:
+        return None
+    try:
+        body = json.JSONDecoder().raw_decode(text[text.index("{"):])[0]
+    except ValueError:
+        return None
+    return body if isinstance(body, dict) else None
+
+
+def blocked_names(msg) -> list[str] | None:
+    """Entry names (never values) if the proxy refused a request for carrying a secret, else None."""
+    body = _proxy_body(msg)
+    if not body or body.get("r2") != "blocked_secret":
+        return None
+    return [n for n in body.get("names", []) if isinstance(n, str)]
+
+
+def refused_reason(msg) -> str | None:
+    """Why the proxy refused a request for a reason other than a secret (vault unavailable, unreadable body)."""
+    body = _proxy_body(msg)
+    return str(body.get("reason")) if body and body.get("r2") == "refused" else None
+
+
+def blocked_text(names: list[str]) -> str:
+    which = f" ({', '.join(names)})" if names else ""
+    return f"{BLOCKED}{which}. Start a new session with /new."
 
 
 def forget_session() -> None:
@@ -68,13 +94,17 @@ async def run_turn(text: str):
                     elif isinstance(b, ToolUseBlock):
                         yield {"type": "tool", "data": b.name}
             elif isinstance(m, ResultMessage):
-                if secret_blocked(m):  # no retry: the next message starts fresh
+                names = blocked_names(m)
+                if names is not None:  # no retry: the next message starts fresh
                     forget_session()
-                    yield {"type": "error", "data": BLOCKED}
+                    yield {"type": "error", "data": blocked_text(names)}
                 else:
                     with open(SESSION, "w") as f:
                         f.write(m.session_id)
-                    if m.is_error:
+                    reason = refused_reason(m)
+                    if reason:
+                        yield {"type": "error", "data": f"The R2 proxy refused the request: {reason}."}
+                    elif m.is_error:
                         yield {"type": "error", "data": "Claude returned an error."}
     yield {"type": "done", "data": None}
 

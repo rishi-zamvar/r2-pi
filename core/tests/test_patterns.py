@@ -135,3 +135,28 @@ def test_config_rule_still_catches_credentials(text):
 ])
 def test_webhooks_are_api_keys(text):
     assert [f for f in detect(text) if f.kind == "api_key"]
+
+
+def _rand(n=32):
+    import random
+    import string
+    return "".join(random.choices(string.ascii_letters + string.digits, k=n))
+
+
+@pytest.mark.parametrize("make", [
+    lambda v: '{"access_token": "%s"}' % v,
+    lambda v: '{"password": "%s", "user": "me"}' % v,
+    lambda v: '"api_key":"%s"' % v,
+    lambda v: '{"mcpOAuth": {"accessToken": "%s"}}' % v,
+    lambda v: "'client_secret': '%s'" % v,
+    lambda v: "Authorization: Bearer " + v,
+    lambda v: "curl -H 'Authorization: Bearer %s' https://x" % v,
+])
+def test_json_quoted_keys_and_bearer_headers(make):
+    v = _rand()
+    assert v in [f.value for f in detect(make(v)) if f.kind == "secret"]
+
+
+@pytest.mark.parametrize("text", ["Bearer token required", "use a Bearer header", '"token": "abc123"'])
+def test_bearer_and_quoted_keys_need_a_real_value(text):
+    assert not [f for f in detect(text) if f.kind == "secret"]
