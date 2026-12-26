@@ -104,9 +104,10 @@ _RULES = [
     ("secret", re.compile(
         # whitespace form: value must hold a digit; keep the whole non-space run minus one final . , ;
         r"\b(?:key|token|password|secret)\s+(?:is\s+)?[\"']?((?=[^\s\"']*\d)[^\s\"']{12,}?)[.,;]?(?![^\s\"'])", re.I), 1, _high_entropy),
-    # not URLs without userinfo, <placeholders>, and multi-pair header values ("a=1; b=2")
+    # not URLs without userinfo, <placeholders>, and multi-pair header values ("a=1; b=2");
+    # with no context word the value must hold a digit, so identifier lists ("select:mcp__x,mcp__y") pass
     ("secret", re.compile(
-        r"^[ \t]*[\w.-]+[ \t]*[:=][ \t]*[\"']?(?!//(?![^\s/]*:[^\s/@]*@)|[A-Za-z][A-Za-z0-9+.-]*://(?![^\s/]*:[^\s/@]*@)|<[^<>\s]*>|[\w.-]+=[^\s\"']*;)([^\s\"']{20,})", re.M),
+        r"^[ \t]*[\w.-]+[ \t]*[:=][ \t]*[\"']?(?!//(?![^\s/]*:[^\s/@]*@)|[A-Za-z][A-Za-z0-9+.-]*://(?![^\s/]*:[^\s/@]*@)|<[^<>\s]*>|[\w.-]+=[^\s\"']*;)(?=[^\s\"']*\d)([^\s\"']{20,})", re.M),
      1, _high_entropy),
 ]
 

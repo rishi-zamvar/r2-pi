@@ -108,6 +108,8 @@ def test_secret_after_context_word_drops_only_sentence_ender(text, value):
     "name: <short-kebab-case-slug>",
     "https://json-schema.org/draft/2020-12/schema",
     "$schema: https://json-schema.org/draft/2020-12/schema",
+    # Claude Code's ToolSearch query: identifiers, no digit
+    "select:mcp__robinhood-trading__get_trade_approval_setting,mcp__robinhood-trading__get_accounts",
 ])
 def test_config_rule_skips_urls_and_placeholders(text):
     assert not [f for f in detect(text) if f.kind == "secret"]
