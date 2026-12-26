@@ -1,3 +1,6 @@
 assets/sprites/
 docs/whisplay/sprites
 .superpowers/
+__pycache__/
+.venv/
+*.egg-info/

@@ -1,0 +1,59 @@
+import pytest
+from conftest import fake_card, fake_key
+from r2core.patterns import aba_ok, detect, iban_ok, luhn_ok
+
+
+@pytest.mark.parametrize("text,kind", [
+    (lambda: f"my token is {fake_key('ghp_')}", "api_key"),
+    (lambda: f"key={fake_key('sk-')}", "api_key"),
+    (lambda: "AKIA" + "ABCDEFGHIJKLMNOP", "api_key"),
+    (lambda: "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----", "private_key"),
+    (lambda: f"card {fake_card()}", "card"),
+    (lambda: "ssn 123-45-6789", "ssn"),
+    (lambda: "GB82 WEST 1234 5698 7654 32", "iban"),
+    (lambda: "routing 011000015", "routing"),
+    (lambda: "passport number X12345678", "passport"),
+    (lambda: "your verification code is 482913", "otp"),
+    (lambda: "cvv 123", "cvv"),
+    (lambda: "password: hT9#kq2LmZ!w8", "secret"),
+])
+def test_detects(text, kind):
+    assert kind in {f.kind for f in detect(text())}
+
+
+@pytest.mark.parametrize("text", [
+    "commit 9fceb02d0ae598e95dc970b74767f19372d61af8",
+    "id 3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+    "call me at 401-555-0199", "order #112-3456789-1234567",
+    "it costs $1,234.56", "card ending 4242", "4111 1111 1111 1112",  # fails Luhn
+    "the code is clean", "PIN the poster up",
+])
+def test_ignores_lookalikes(text):
+    assert detect(text) == []
+
+
+def test_luhn():
+    assert luhn_ok("4111111111111111") and not luhn_ok("4111111111111112")
+
+
+def test_iban():
+    assert iban_ok("GB82WEST12345698765432") and not iban_ok("GB82WEST12345698765433")
+
+
+def test_aba():
+    assert aba_ok("011000015") and not aba_ok("011000016")
+
+
+def test_findings_sorted_non_overlapping():
+    text = f"{fake_key('ghp_')} and ssn 123-45-6789"
+    fs = detect(text)
+    assert [f.kind for f in fs] == ["api_key", "ssn"]
+    assert all(a.end <= b.start for a, b in zip(fs, fs[1:]))
+    assert all(text[f.start:f.end] == f.value for f in fs)
+
+
+@pytest.mark.parametrize("sep", [" ", "-"])
+def test_formatted_card(sep):
+    c = fake_card()
+    spaced = sep.join(c[i:i + 4] for i in range(0, 16, 4))
+    assert [f.kind for f in detect(f"pay {spaced} now")] == ["card"]
