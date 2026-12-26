@@ -233,7 +233,7 @@ def test_aba(): assert aba_ok("011000015") and not aba_ok("011000016")
 
 **Interfaces:**
 - Consumes: `client.call`, `approvals.ask`.
-- Produces: the CLI entrypoints `python -m r2core.hooks post` and `python -m r2core.hooks pre`. Each reads the hook JSON on stdin and writes hook JSON on stdout. `R2_SCRUB_EXEMPT` is a colon-separated list of path prefixes whose reads are not scrubbed (the test fixtures folder).
+- Produces: the CLI entrypoints `python -m r2core.hooks post` and `python -m r2core.hooks pre`. Each reads the hook JSON on stdin and writes hook JSON on stdout.
 - Write/Edit decision (made in this plan, refines the spec's "re-hydrate the input"; returning restored text via `updatedInput` would put real values into Claude Code's transcript, breaking the Logs guarantee): when a Write or Edit input contains a placeholder, the hook itself writes the file with real values restored. For Edit, it replaces `restore(old_string)` with `restore(new_string)` in the file on disk. It then returns `permissionDecision: "deny"` with the reason `"Saved by R2 with secrets restored. Do not retry."`. Real values therefore never enter Claude Code's tool input or transcript.
 - Side-effect list for `ask`:
   - Bash commands matching `git push`, `rm ` with any path outside `/srv/r2/work`, or `apt|apt-get|pip|npm (install|remove|uninstall)`.
@@ -241,7 +241,6 @@ def test_aba(): assert aba_ok("011000015") and not aba_ok("011000016")
 
 - [ ] **Step 1: Write the failing tests.** Run the hook module with a fake `client.call` and a fake `ask` via monkeypatch.
   - `test_post_replaces_output`: tool output `"token ghp_…"` gives `hookSpecificOutput.updatedToolOutput == "token ⟦API_KEY_1⟧"`.
-  - `test_post_exempt_path_untouched`.
   - `test_post_vault_down_blocks` (Review Focus 3): `VaultUnavailable` gives `updatedToolOutput == "[R2: output hidden, vault unavailable]"`.
   - `test_pre_write_restores_on_disk`: writing `"T=⟦API_KEY_1⟧"` puts the real value in the file and returns a deny with the exact reason.
   - `test_pre_edit_restores_on_disk`: the file contains the real value and Edit's `old_string` contains the placeholder; the replacement happens on disk.
@@ -291,8 +290,8 @@ def test_aba(): assert aba_ok("011000015") and not aba_ok("011000016")
     - `ANTHROPIC_MODEL=claude-opus-5-6`
     - `CLAUDE_CODE_SUBAGENT_MODEL=claude-opus-5-6`
     - `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`
-    - `R2_SCRUB_EXEMPT=/srv/r2/work/r2-pi/core/tests/fixtures`
-  - `hooks` for `PreToolUse` and `PostToolUse` with matcher `*`, command `/opt/r2/venv/bin/python -m r2core.hooks pre|post`.
+    - `ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU,FABLE}_MODEL=claude-opus-5-6` (every alias pinned to the one Opus)
+  - `hooks` for `PreToolUse`, `PostToolUse` and `PostToolUseFailure` with matcher `*`, command `/opt/r2/venv/bin/python -m r2core.hooks pre|post|fail`.
   - `permissions.deny`: `Read(/srv/r2/vault/**)`, `Read(/etc/r2/claude.env)`.
 - `system.md` is the spec's "Stakes in the system prompt" bullet, rewritten as direct instructions to Claude.
 - `trading.toml`: see Task 10.

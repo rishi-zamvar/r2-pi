@@ -298,3 +298,13 @@ def test_truncated_ledger_line_skipped_and_audited(trade):
     assert client.call("trade_check", tool=RH + "place_equity_order", input=BUY)["decision"] == "allow"
     audit = ledger.parent / "audit.jsonl"
     assert any(json.loads(l)["op"] == "ledger_bad_line" for l in audit.read_text().splitlines())
+
+
+def test_append_after_truncated_tail_starts_a_new_line(trade):
+    ledger, _, _ = trade
+    client.call("trade_record", tool=RH + "review_equity_order", input=BUY, result={})
+    with open(ledger, "a") as f:
+        f.write('{"ts": 1, "kind": "rev')  # power loss mid-write
+    assert client.call("trade_check", tool=RH + "place_equity_order", input=BUY)["decision"] == "allow"
+    lines = ledger.read_text().splitlines()
+    assert lines[-2] == '{"ts": 1, "kind": "rev' and json.loads(lines[-1])["kind"] == "allow"

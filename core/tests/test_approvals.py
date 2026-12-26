@@ -63,3 +63,29 @@ def test_notify_posts_title_and_body(ntfy):
     approvals.notify("Blocked", "API_KEY_1")
     path, headers, body = ntfy[1][0]
     assert path == "/t" and headers["Title"] == "Blocked" and body == "API_KEY_1"
+
+
+def test_failed_poll_is_retried_until_the_deadline(ntfy, monkeypatch):
+    """A Wi-Fi blip must not deny an approval the owner tapped."""
+    real, fails = approvals.urllib.request.urlopen, [2]
+
+    def flaky(url, *a, **kw):
+        if isinstance(url, str) and fails[0]:
+            fails[0] -= 1
+            raise OSError("network down")
+        return real(url, *a, **kw)
+
+    monkeypatch.setattr(approvals.urllib.request, "urlopen", flaky)
+    assert approvals.ask("send $5", timeout=3) is True and fails[0] == 0
+
+
+def test_poll_failing_until_the_deadline_is_deny(ntfy, monkeypatch):
+    real = approvals.urllib.request.urlopen
+
+    def down(url, *a, **kw):
+        if isinstance(url, str):
+            raise OSError("network down")
+        return real(url, *a, **kw)
+
+    monkeypatch.setattr(approvals.urllib.request, "urlopen", down)
+    assert approvals.ask("send $5", timeout=0.5) is False

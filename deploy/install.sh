@@ -73,6 +73,10 @@ for p in /srv/r2/guardrail-applied/*.patch; do
       git -C /opt/r2 -c user.name=r2-install -c user.email=r2-install@localhost commit -q -m "reapply $(basename "$p")" >/dev/null
   else
     echo "NOTICE: $p no longer applies; skipped"
+    # best effort: tell the owner's phone too (the topic is read in a subshell and never printed)
+    ( set -a; [ -r /etc/r2/vault.env ] && . /etc/r2/vault.env; /opt/r2/venv/bin/python -I -c \
+      "import sys; from r2core.approvals import notify; notify(*sys.argv[1:])" "R2 guardrail update" \
+      "$(basename "$p") no longer applies after install; skipped" ) >/dev/null 2>&1 || true
   fi
 done
 [ -x /opt/r2/venv/bin/python ] || python3 -m venv /opt/r2/venv

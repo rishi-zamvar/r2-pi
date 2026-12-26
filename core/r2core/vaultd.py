@@ -77,9 +77,13 @@ class Daemon:
         return rows
 
     def append(self, row: dict) -> None:
-        """The ledger is only ever appended to."""
-        with open(self.ledger, "a") as f:
-            f.write(json.dumps({"ts": time.time(), **row}, ensure_ascii=False) + "\n")
+        """The ledger is only ever appended to. A tail cut short (power loss) gets its newline first."""
+        with open(self.ledger, "a+b") as f:
+            if f.tell():
+                f.seek(-1, os.SEEK_END)
+                if f.read(1) != b"\n":
+                    f.write(b"\n")  # append mode: always lands at the end
+            f.write((json.dumps({"ts": time.time(), **row}, ensure_ascii=False) + "\n").encode())
 
     def trade(self, op: str, req: dict, uid: int) -> dict:
         tool, inp = str(req["tool"]), req["input"]

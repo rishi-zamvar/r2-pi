@@ -24,7 +24,6 @@ WORK = "/srv/r2/work"
 HIDDEN = "[R2: output hidden, vault unavailable]"
 SAVED = "Saved by R2 with secrets restored. Do not retry."
 USE_EDIT = "Use Write or Edit for files with secrets."
-READ_TOOLS = {"Read", "Grep", "Glob"}
 # Fields that carry content. On a failure these are hidden; every other field keeps its value so the shape stays valid.
 CONTENT_KEYS = {"stdout", "stderr", "content", "text", "filenames", "output", "result", "matches", "lines", "diff", "patch",
                 "error", "message", "originalFile", "oldString", "newString", "source", "new_source", "data", "structuredContent",
@@ -33,18 +32,6 @@ MCP_SIDE_EFFECT = re.compile(r"mcp__.*__(send|buy|purchase|place|order|delete|ca
 PKG_MANAGERS = {"apt", "apt-get", "pip", "pip3", "npm", "yarn", "pnpm", "uv"}  # `python -m pip` has a pip token
 PKG_VERBS = {"install", "i", "add", "ci", "remove", "purge", "uninstall"}
 SHELLS = {"sh", "bash", "zsh", "dash"}
-
-
-def _exempt(data: dict) -> bool:
-    if data.get("tool_name") not in READ_TOOLS:
-        return False
-    ti = data.get("tool_input") or {}
-    path = os.path.normpath(ti.get("file_path") or ti.get("path") or "/")
-    for p in os.environ.get("R2_SCRUB_EXEMPT", "").split(":"):
-        p = os.path.normpath(p) if p else ""
-        if p and (path == p or path.startswith(p.rstrip("/") + "/")):
-            return True
-    return False
 
 
 def _map_strings(x, f):
@@ -70,8 +57,6 @@ def _hide(x, under=False):
 
 
 def post(data: dict) -> dict | None:
-    if _exempt(data):
-        return None
     resp = data.get("tool_response")
     ti = data.get("tool_input") or {}
     source = data.get("tool_name", "")
@@ -237,6 +222,9 @@ def _restore_to_disk(data: dict) -> dict | None:
         if body.count(old) > 1 and not ti.get("replace_all"):
             return _decide("deny", "Edit failed: old_string matches more than once.")
         _write(path, body.replace(old, new))
+    unknown = sorted(set(re.findall(r"⟦[A-Z0-9_]+⟧", new)))
+    if unknown:  # not in the vault: written as is
+        return _decide("deny", f"{SAVED} Not in the vault, written as is: {' '.join(unknown)}.")
     return _decide("deny", SAVED)
 
 

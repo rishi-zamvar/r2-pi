@@ -80,17 +80,6 @@ def test_post_string_output(vault):
     assert out["hookSpecificOutput"]["updatedToolOutput"] == "token ⟦API_KEY_1⟧"
 
 
-def test_post_exempt_path_untouched(vault, monkeypatch):
-    monkeypatch.setenv("R2_SCRUB_EXEMPT", "/x/fixtures:/y")
-    assert post(tool_name="Read", tool_input={"file_path": "/x/fixtures/a.txt"}, tool_response=REAL) is None
-    assert vault == []
-
-
-def test_post_exempt_only_for_read_tools(vault, monkeypatch):
-    monkeypatch.setenv("R2_SCRUB_EXEMPT", "/x/fixtures")
-    assert post(tool_name="Bash", tool_input={"file_path": "/x/fixtures/a"}, tool_response=REAL)
-
-
 def test_post_clean_output_not_replaced(vault):
     assert post(tool_name="Bash", tool_input={}, tool_response={"stdout": "hello"}) is None
 
@@ -117,6 +106,13 @@ def test_pre_write_restores_on_disk(vault, work):
     assert decision(out) == ("deny", SAVED)
     assert f.read_text() == f"T={REAL}"
     assert REAL not in json.dumps(out)
+
+
+def test_pre_write_names_unknown_placeholders(vault, work):
+    out = pre(tool_name="Write", tool_input={"file_path": str(work / "a.env"), "content": "K=⟦API_KEY_1⟧\nX=⟦NOPE_9⟧\n"})
+    d, reason = decision(out)
+    assert d == "deny" and "⟦NOPE_9⟧" in reason and "API_KEY_1" not in reason
+    assert (work / "a.env").read_text() == f"K={REAL}\nX=⟦NOPE_9⟧\n"
 
 
 def test_pre_write_without_placeholder_passes(vault, work):
@@ -304,16 +300,9 @@ def test_edit_multiple_matches_denies(vault, work):
     assert decision(out) == ("deny", SAVED) and f.read_text() == "z z"
 
 
-@pytest.mark.parametrize("path,exempt", [("/x/fixtures/a", True), ("/x/fixtures", True), ("/x/fixtures-evil/a", False), ("/x/fixtures/../secret", False)])
-def test_exempt_boundary(vault, monkeypatch, path, exempt):
-    monkeypatch.setenv("R2_SCRUB_EXEMPT", "/x/fixtures")
-    out = post(tool_name="Read", tool_input={"file_path": path}, tool_response=REAL)
-    assert (out is None) == exempt
-
-
 # re-review fixes
 def test_post_crash_in_main_still_hides():
-    for tin in ({"file_path": 5}, "x"):
+    for tin in ("x",):  # tool_input that is not a dict crashes post
         d = {"tool_name": "Read", "tool_input": tin, "tool_response": {"type": "text", "file": {"filePath": "/a", "content": REAL}}}
         r = run("post", json.dumps(d))
         assert r.returncode == 0

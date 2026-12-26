@@ -110,6 +110,7 @@ def apply(patch: Path, root: Path = ROOT, ask=approvals.ask, run_tests=_run_test
 
 
 def _apply(patch, root, ask, run_tests, restart, applied_dir, now) -> int:
+    _rollback(root)  # an earlier run killed mid-way may have left its patch applied but not committed
     data = _read(patch)
     if data is None or not _summary_ok(root, data) or _git(root, "apply", "--check", "-", data=data).returncode != 0:
         return 4

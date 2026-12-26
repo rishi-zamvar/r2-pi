@@ -35,11 +35,15 @@ def ask(action: str, timeout: float = 600) -> bool:
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         time.sleep(POLL_SECONDS)
-        with urllib.request.urlopen(f"{reply}/json?poll=1&since={t0}", timeout=10) as r:
-            for line in r.read().decode().splitlines():
-                msg = json.loads(line).get("message", "") if line.strip() else ""
-                if msg == f"approve {id}":
-                    return True
-                if msg == f"deny {id}":
-                    return False
+        try:
+            with urllib.request.urlopen(f"{reply}/json?poll=1&since={t0}", timeout=10) as r:
+                lines = r.read().decode().splitlines()
+        except OSError:  # a network blip: poll again until the deadline
+            continue
+        for line in lines:
+            msg = json.loads(line).get("message", "") if line.strip() else ""
+            if msg == f"approve {id}":
+                return True
+            if msg == f"deny {id}":
+                return False
     return False

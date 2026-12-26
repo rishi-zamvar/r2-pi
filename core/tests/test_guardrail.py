@@ -278,3 +278,12 @@ def test_more_sensitive_paths_listed_before_cap(run, path):
     text = "".join(f"--- /dev/null\n+++ b/{n}\n@@ -0,0 +1 @@\n+x\n" for n in names)
     _, calls = run(text)
     assert path in calls["asked"][0]
+
+
+def test_leftover_uncommitted_change_is_reset_before_apply(run, repo):
+    """A run killed after `git apply` must not leave its patch in the tree for the next run to commit."""
+    (repo / "r2core/g.txt").write_text("stray\n")
+    (repo / "r2core/stray.py").write_text("x = 1\n")
+    rc, _ = run()
+    assert rc == 0 and (repo / "r2core/g.txt").read_text() == "new\n" and not (repo / "r2core/stray.py").exists()
+    assert "stray" not in git(repo, "log", "-p")
