@@ -5,12 +5,16 @@ Description=Apply guardrail patches (owner approves each one)
 Type=oneshot
 User=root
 EnvironmentFile=-/etc/r2/vault.env
-# Each file is moved out of Claude's reach before use; symlinks and other non-files are discarded.
-ExecStart=/bin/sh -c 'mkdir -p -m 0700 /var/lib/r2/guardrail; \
+# Each regular file is copied to a new root-owned inode (Claude keeps no handle on it) and the inbox file removed.
+# Symlinks and other non-files are discarded; the copy is checked again.
+ExecStart=/bin/sh -c 'umask 077; mkdir -p -m 0700 /var/lib/r2/guardrail; \
   for f in /srv/r2/guardrail-inbox/* /srv/r2/guardrail-inbox/.[!.]*; do \
     [ -e "$f" ] || [ -L "$f" ] || continue; \
     if [ -L "$f" ] || [ ! -f "$f" ]; then rm -rf -- "$f"; continue; fi; \
-    p=/var/lib/r2/guardrail/$(date +%%s)-$(basename "$f"); mv -- "$f" "$p"; chown root:root "$p"; \
+    p=/var/lib/r2/guardrail/$(date +%%s)-$(basename "$f"); \
+    cp -P --no-preserve=all -- "$f" "$p"; rm -f -- "$f"; chown -h root:root "$p"; \
+    if [ -L "$p" ] || [ ! -f "$p" ]; then rm -rf -- "$p"; continue; fi; \
     /opt/r2/venv/bin/python -I -m r2core.guardrail apply "$p"; rc=$?; \
+    echo "guardrail $(basename "$p") exit $rc"; \
     /opt/r2/venv/bin/python -I -c "import sys; from r2core.approvals import notify; notify(*sys.argv[1:])" "R2 guardrail update" "$(basename "$p") exit $rc" || true; \
   done'

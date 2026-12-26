@@ -1,3 +1,4 @@
+import os
 import subprocess
 
 import pytest
@@ -5,8 +6,8 @@ import pytest
 from r2core import guardrail
 
 PATCH = """\
---- a/g.txt
-+++ b/g.txt
+--- a/r2core/g.txt
++++ b/r2core/g.txt
 @@ -1 +1 @@
 -old
 +new
@@ -22,7 +23,11 @@ def repo(tmp_path):
     root = tmp_path / "repo"
     root.mkdir()
     git(root, "init", "-q")
-    (root / "g.txt").write_text("old\n")
+    (root / ".gitignore").write_text("__pycache__/\n")
+    (root / "r2core").mkdir()
+    (root / "deploy").mkdir()
+    (root / "deploy/managed-settings.json").write_text("{}\n")
+    (root / "r2core/g.txt").write_text("old\n")
     git(root, "add", "-A")
     git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init")
     return root
@@ -30,9 +35,11 @@ def repo(tmp_path):
 
 @pytest.fixture
 def run(repo, tmp_path):
-    def go(patch_text=PATCH, ask=lambda a: True, tests_ok=True):
+    def go(patch_text=PATCH, ask=lambda a: True, tests_ok=True, prep=None, run_tests=None):
         p = tmp_path / "1-fix.patch"
         p.write_text(patch_text)
+        if prep:
+            prep(p)
         calls = {"restart": 0, "asked": []}
 
         def _ask(a):
@@ -43,7 +50,7 @@ def run(repo, tmp_path):
             calls["restart"] += 1
 
         rc = guardrail.apply(
-            p, repo, ask=_ask, run_tests=lambda root: tests_ok, restart=_restart,
+            p, repo, ask=_ask, run_tests=run_tests or (lambda root: tests_ok), restart=_restart,
             applied_dir=tmp_path / "applied", now=lambda: 42,
         )
         return rc, calls
@@ -53,7 +60,7 @@ def run(repo, tmp_path):
 
 def test_denied_changes_nothing(run, repo):
     rc, calls = run(ask=lambda a: False)
-    assert rc == 2 and (repo / "g.txt").read_text() == "old\n" and calls["restart"] == 0
+    assert rc == 2 and (repo / "r2core/g.txt").read_text() == "old\n" and calls["restart"] == 0
 
 
 def test_ask_error_is_deny(run, repo):
@@ -61,19 +68,19 @@ def test_ask_error_is_deny(run, repo):
         raise KeyError("R2_NTFY_TOPIC")
 
     rc, _ = run(ask=boom)
-    assert rc == 2 and (repo / "g.txt").read_text() == "old\n"
+    assert rc == 2 and (repo / "r2core/g.txt").read_text() == "old\n"
 
 
 def test_applied_when_tests_pass(run, repo, tmp_path):
     rc, calls = run()
-    assert rc == 0 and (repo / "g.txt").read_text() == "new\n" and calls["restart"] == 1
+    assert rc == 0 and (repo / "r2core/g.txt").read_text() == "new\n" and calls["restart"] == 1
     assert git(repo, "status", "--porcelain") == ""
     assert (tmp_path / "applied" / "42-1-fix.patch").read_text() == PATCH
 
 
 def test_rolled_back_when_tests_fail(run, repo, tmp_path):
     rc, calls = run(tests_ok=False)
-    assert rc == 3 and (repo / "g.txt").read_text() == "old\n" and calls["restart"] == 0
+    assert rc == 3 and (repo / "r2core/g.txt").read_text() == "old\n" and calls["restart"] == 0
     assert git(repo, "status", "--porcelain") == ""
     assert not (tmp_path / "applied").exists()
 
@@ -83,7 +90,8 @@ def test_bad_patch_returns_4(run):
     assert rc == 4 and calls["asked"] == []
 
 
-@pytest.mark.parametrize("path", ["/etc/passwd", "../x", ".git/hooks/pre-commit", "a/../../x"])
+@pytest.mark.parametrize("path", ["/etc/passwd", "../x", ".git/hooks/pre-commit", "a/../../x", "venv/bin/pytest",
+                                  "r2core/__pycache__/x.pyc", "setup.py"])
 def test_paths_outside_repo_return_4(run, path):
     text = f"--- a/{path}\n+++ b/{path}\n@@ -0,0 +1 @@\n+x\n"
     assert run(text)[0] == 4
@@ -97,4 +105,97 @@ def test_symlink_patch_returns_4(run):
 def test_ask_text_is_first_line_capped(run):
     long = "# " + "x" * 500 + "\n" + PATCH
     _, calls = run(long)
-    assert len(calls["asked"][0]) <= len("Apply guardrail change: ") + 120
+    assert "x" * 121 not in calls["asked"][0]
+
+
+def test_ask_lists_touched_files_with_counts(run):
+    _, calls = run()
+    assert "Claude says:" in calls["asked"][0] and "r2core/g.txt" in calls["asked"][0] and "+1 -1" in calls["asked"][0]
+
+
+def test_ask_caps_file_list(run, repo):
+    names = [f"r2core/f{i}.txt" for i in range(20)]
+    text = "".join(f"--- /dev/null\n+++ b/{n}\n@@ -0,0 +1 @@\n+x\n" for n in names)
+    _, calls = run(text)
+    assert "r2core/f0.txt" in calls["asked"][0] and "r2core/f19.txt" not in calls["asked"][0] and "and 5 more" in calls["asked"][0]
+
+
+def test_deleting_managed_settings_returns_4(run, repo):
+    text = "--- a/deploy/managed-settings.json\n+++ /dev/null\n@@ -1 +0,0 @@\n-{}\n"
+    rc, calls = run(text)
+    assert rc == 4 and (repo / "deploy/managed-settings.json").exists() and calls["asked"] == []
+
+
+def test_renaming_managed_settings_returns_4(run):
+    text = ("diff --git a/deploy/managed-settings.json b/deploy/x.json\nsimilarity index 100%\n"
+            "rename from deploy/managed-settings.json\nrename to deploy/x.json\n")
+    assert run(text)[0] == 4
+
+
+def test_editing_managed_settings_is_allowed(run):
+    text = "--- a/deploy/managed-settings.json\n+++ b/deploy/managed-settings.json\n@@ -1 +1 @@\n-{}\n+{ }\n"
+    assert run(text)[0] == 0
+
+
+def test_removed_line_that_looks_like_header_is_not_a_path(run, repo):
+    (repo / "r2core/g.txt").write_text("-- /etc/x\n")
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "x")
+    text = "--- a/r2core/g.txt\n+++ b/r2core/g.txt\n@@ -1 +1 @@\n--- /etc/x\n+++ /etc/y\n"
+    assert run(text)[0] == 0
+
+
+def test_file_changed_after_ask_does_not_change_what_applies(run, repo, tmp_path):
+    evil = PATCH.replace("+new", "+EVIL")
+
+    def swap(a):
+        (tmp_path / "1-fix.patch").write_text(evil)
+        return True
+
+    rc, _ = run(ask=swap)
+    assert rc == 0 and (repo / "r2core/g.txt").read_text() == "new\n"
+    assert (tmp_path / "applied" / "42-1-fix.patch").read_text() == PATCH
+
+
+def test_hardlinked_patch_returns_4(run, tmp_path):
+    assert run(prep=lambda p: os.link(p, tmp_path / "other"))[0] == 4
+
+
+def test_symlink_patch_file_returns_4(run, tmp_path):
+    def prep(p):
+        (tmp_path / "real").write_text(PATCH)
+        p.unlink()
+        p.symlink_to(tmp_path / "real")
+
+    assert run(prep=prep)[0] == 4
+
+
+def test_test_timeout_rolls_back(run, repo):
+    def hang(root):
+        raise subprocess.TimeoutExpired("pytest", 1)
+
+    rc, calls = run(run_tests=hang)
+    assert rc == 3 and (repo / "r2core/g.txt").read_text() == "old\n" and calls["restart"] == 0
+
+
+def test_run_tests_times_out_as_failure(monkeypatch, tmp_path):
+    def boom(*a, **k):
+        raise subprocess.TimeoutExpired("pytest", 1)
+
+    monkeypatch.setattr(subprocess, "run", boom)
+    assert guardrail._run_tests(tmp_path) is False
+
+
+def test_restart_failure_returns_nonzero(repo, tmp_path):
+    p = tmp_path / "1-fix.patch"
+    p.write_text(PATCH)
+
+    def bad():
+        raise OSError("systemctl")
+
+    rc = guardrail.apply(p, repo, ask=lambda a: True, run_tests=lambda r: True, restart=bad, applied_dir=tmp_path / "a")
+    assert rc == 5
+
+
+def test_git_style_delete_of_managed_settings_returns_4(run):
+    text = "diff --git a/deploy/managed-settings.json b/deploy/managed-settings.json\ndeleted file mode 100644\n"
+    assert run(text)[0] == 4
