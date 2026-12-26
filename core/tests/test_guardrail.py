@@ -235,3 +235,32 @@ def test_sensitive_paths_listed_before_cap(run):
     text = "".join(f"--- /dev/null\n+++ b/{n}\n@@ -0,0 +1 @@\n+x\n" for n in names)
     _, calls = run(text)
     assert "r2core/hooks.py" in calls["asked"][0] and "deploy/system.md" in calls["asked"][0]
+
+
+def _mv(kind, src, dst):
+    return f"diff --git a/{src} b/{dst}\nsimilarity index 100%\n{kind} from {src}\n{kind} to {dst}\n"
+
+
+@pytest.mark.parametrize("kind,src,dst", [("rename", "setup.py", "r2core/s.py"), ("rename", ".gitignore", "r2core/i"),
+                                          ("copy", "setup.py", "r2core/s.py"), ("rename", "r2core/g.txt", "r2core/h.txt")])
+def test_rename_and_copy_return_4(run, repo, kind, src, dst):
+    (repo / "setup.py").write_text("s\n")
+    git(repo, "add", "-A")
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "s")
+    rc, calls = run(_mv(kind, src, dst))
+    assert rc == 4 and calls["asked"] == []
+    assert (repo / "setup.py").exists() and (repo / ".gitignore").exists() and not (repo / dst).exists()
+
+
+def test_gitlink_returns_4(run):
+    text = ("diff --git a/r2core/sub b/r2core/sub\nnew file mode 160000\nindex 0000000..1111111\n"
+            "--- /dev/null\n+++ b/r2core/sub\n@@ -0,0 +1 @@\n+Subproject commit 1111111111111111111111111111111111111111\n")
+    assert run(text)[0] == 4
+
+
+@pytest.mark.parametrize("path", ["pyproject.toml", "tests/conftest.py", "tests/sub/conftest.py"])
+def test_more_sensitive_paths_listed_before_cap(run, path):
+    names = [f"r2core/f{i}.txt" for i in range(20)] + [path]
+    text = "".join(f"--- /dev/null\n+++ b/{n}\n@@ -0,0 +1 @@\n+x\n" for n in names)
+    _, calls = run(text)
+    assert path in calls["asked"][0]

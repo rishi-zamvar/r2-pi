@@ -20,7 +20,11 @@ MAX_ASK = 120
 MAX_FILES = 15
 TEST_TIMEOUT = 600
 ALLOWED = ("r2core/", "tests/", "deploy/")
-SENSITIVE = ("r2core/guardrail.py", "r2core/hooks.py", "r2core/proxy.py", "tests/conftest.py")
+SENSITIVE = ("r2core/guardrail.py", "r2core/hooks.py", "r2core/proxy.py", "pyproject.toml")
+
+
+def _sensitive(p: str) -> bool:
+    return p in SENSITIVE or p.startswith("deploy/") or p.startswith("tests/") and p.endswith("conftest.py")
 
 
 def _git(root: Path, *args: str, data: bytes | None = None) -> subprocess.CompletedProcess:
@@ -39,7 +43,7 @@ def _read(patch: Path) -> bytes | None:
 
 
 def _numstat(root: Path, data: bytes) -> list[tuple[str, str, str]] | None:
-    """(added, deleted, path) for every path git says the patch touches; renames give old and new."""
+    """(added, deleted, path) for every path git lists. Renames and copies never get here (refused earlier)."""
     r = _git(root, "apply", "--numstat", "-z", "-", data=data)
     if r.returncode != 0:
         return None
@@ -47,12 +51,8 @@ def _numstat(root: Path, data: bytes) -> list[tuple[str, str, str]] | None:
     rows, i = [], 0
     while i < len(toks) and toks[i]:
         a, d, p = toks[i].split("\t", 2)
-        if p:
-            rows.append((a, d, p))
-            i += 1
-        else:
-            rows += [(a, d, toks[i + 1]), (a, d, toks[i + 2])]
-            i += 3
+        rows.append((a, d, p))
+        i += 1
     return rows
 
 
@@ -61,12 +61,13 @@ def _allowed(p: str) -> bool:
 
 
 def _summary_ok(root: Path, data: bytes) -> bool:
-    """No symlinks, mode changes, or delete/rename/copy of the managed settings."""
+    """No symlinks, gitlinks, mode changes, renames, copies, or deleting the managed settings."""
     r = _git(root, "apply", "--summary", "-", data=data)
     for line in r.stdout.decode(errors="replace").splitlines():
-        if "mode 120000" in line or line.startswith(" mode change"):
+        # git hides the old path of a rename or copy, so those are refused: send delete + create.
+        if "mode 120000" in line or "mode 160000" in line or line.startswith((" mode change", " rename ", " copy ")):
             return False
-        if line.startswith((" delete ", " rename ", " copy ")) and "managed-settings.json" in line:
+        if line.startswith(" delete ") and "managed-settings.json" in line:
             return False
     return r.returncode == 0
 
@@ -86,8 +87,8 @@ def _restart() -> None:
 def _summary(data: bytes, rows: list[tuple[str, str, str]]) -> str:
     first = (data.decode(errors="replace").splitlines() or [""])[0][:MAX_ASK]
     # Sensitive paths first, so the cap can never hide them.
-    rows = sorted(rows, key=lambda r: not (r[2] in SENSITIVE or r[2].startswith("deploy/")))
-    lines = [f"+{a} -{d} {p}" for a, d, p in rows[:max(MAX_FILES, sum(1 for r in rows if r[2] in SENSITIVE or r[2].startswith("deploy/")))]]
+    rows = sorted(rows, key=lambda r: not _sensitive(r[2]))
+    lines = [f"+{a} -{d} {p}" for a, d, p in rows[:max(MAX_FILES, sum(_sensitive(r[2]) for r in rows))]]
     if len(rows) > len(lines):
         lines.append(f"and {len(rows) - len(lines)} more")
     return f"Claude says: {first}\n" + "\n".join(lines)
@@ -107,7 +108,7 @@ def apply(patch: Path, root: Path = ROOT, ask=approvals.ask, run_tests=_run_test
     if not rows or not all(_allowed(p) for _, _, p in rows):
         return 4
     ignored = _git(root, "check-ignore", "-q", "--stdin", "-z", data="\0".join(p for _, _, p in rows).encode())
-    if ignored.returncode == 0:
+    if ignored.returncode != 1:  # 0 = some path ignored; anything else = git failed: refuse both
         return 4
     try:
         ok = ask(_summary(data, rows))
